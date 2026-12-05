@@ -44,6 +44,8 @@ pnpm install --frozen-lockfile
 pnpm tauri android build --debug --apk --target aarch64
 ```
 
+Windows 下使用 Tauri CLI 构建时，需要系统允许创建符号链接。
+
 APK 位于 `src-tauri/gen/android/app/build/outputs/apk/`。模拟器可添加 `x86_64-linux-android` Rust 目标，并用 `--target x86_64` 构建对应的 APK。
 
 ## 为什么选择轻签
