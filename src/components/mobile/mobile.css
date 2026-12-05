@@ -58,3 +58,30 @@ html.ln-mobile, html.ln-mobile body, html.ln-mobile #root {
 .ln-mobile-task .ln-mobile-handle { touch-action: none; min-width: 2.75rem; }
 .ln-mobile-sheet, .ln-mobile-sheet form { display: grid; gap: 0.875rem; }
 .ln-mobile-sheet > label, .ln-mobile-sheet form > label { max-width: 100%; }
+
+.ln-mobile-task-region { flex: 1 0 auto; }
+.ln-mobile-pull {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  overflow: hidden;
+  overflow-anchor: none;
+  color: #2854a3;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+.ln-mobile-pull-settled { transition: height 160ms ease-out; }
+.ln-mobile-pull-spinner {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation: ln-mobile-pull-spin 0.7s linear infinite;
+}
+@keyframes ln-mobile-pull-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .ln-mobile-pull-settled { transition: none; }
+  .ln-mobile-pull-spinner { animation: none; }
+}

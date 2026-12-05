@@ -3,7 +3,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-
 import { CSS } from "@dnd-kit/utilities";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RecurrencePicker } from "@/components/widget/RecurrencePicker";
 import { db, flushTodoWrites, insertTodo, updateTodo } from "@/lib/db";
 import { currentListId, DEFAULT_LIST_ID, LISTS_EVENT, selectMobileList, type TodoListInfo } from "@/lib/lists";
@@ -13,6 +13,7 @@ import { useSettingsStore } from "@/stores/settingsStore";
 import { useTodoStore } from "@/stores/todoStore";
 import { TODO_COLOR_IDS, type RecurrenceType, type TodoItem } from "@/types/todo";
 import { MobileSync, useMobileSync } from "./MobileSync";
+import { PullToSync } from "./PullToSync";
 import "./mobile.css";
 
 const priorityNames = { none: "普通", attention: "注意", important: "重要", urgent: "紧急" };
@@ -98,6 +99,7 @@ function newTask(): TodoItem {
 }
 
 export function MobileApp() {
+  const scrollRef = useRef<HTMLElement>(null);
   const [lists, setLists] = useState<TodoListInfo[]>([]);
   const [active, setActive] = useState(DEFAULT_LIST_ID);
   const [mode, setMode] = useState<"tasks" | "lists" | "sync">("tasks");
@@ -181,7 +183,7 @@ export function MobileApp() {
   };
 
   const visible = sortTodos(todo.todos.filter((item) => item.completed === completed), priority && !completed);
-  return <main className="ln-mobile-shell">
+  return <main className="ln-mobile-shell" ref={scrollRef}>
     {(error || todo.lastError) && <p className="ln-mobile-danger" role="alert">{error || todo.lastError}</p>}
     {mode === "sync" ? <MobileSync {...sync} close={closePage} /> : draft ? <TaskEditor key={draft.id} draft={draft} lists={lists} active={active}
       save={storeTask} move={(todoId, target) => action(() => invoke("move_task", { todoId, source: active, target }), true)}
@@ -225,15 +227,18 @@ export function MobileApp() {
         </nav>
         <label className="ln-mobile-inline"><input type="checkbox" checked={priority} onChange={(event) => setPriority(event.target.checked)} /> 优先级排序</label>
       </div>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={({ active: from, over }) => {
-        if (over && from.id !== over.id) { todo.reorderTodos(String(from.id), String(over.id), priority); sync.afterChange(); }
-      }}>
-        <SortableContext items={visible.map((item) => item.id)} strategy={verticalListSortingStrategy}>
-          <ul className="ln-mobile-list">{visible.map((item) => <TaskRow key={item.id} item={item}
-            complete={() => { todo.toggleCompleted(item.id); sync.afterChange(); }} edit={() => openEditor(item)} />)}</ul>
-        </SortableContext>
-      </DndContext>
-      {!visible.length && <p className="ln-mobile-muted">{completed ? "暂无已完成待办" : "当前清单没有进行中的待办"}</p>}
+      <PullToSync scrollRef={scrollRef} enabled={sync.status.enabled} busy={sync.busy}
+        onSync={sync.sync} lastError={sync.status.lastError}>
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={({ active: from, over }) => {
+          if (over && from.id !== over.id) { todo.reorderTodos(String(from.id), String(over.id), priority); sync.afterChange(); }
+        }}>
+          <SortableContext items={visible.map((item) => item.id)} strategy={verticalListSortingStrategy}>
+            <ul className="ln-mobile-list">{visible.map((item) => <TaskRow key={item.id} item={item}
+              complete={() => { todo.toggleCompleted(item.id); sync.afterChange(); }} edit={() => openEditor(item)} />)}</ul>
+          </SortableContext>
+        </DndContext>
+        {!visible.length && <p className="ln-mobile-muted">{completed ? "暂无已完成待办" : "当前清单没有进行中的待办"}</p>}
+      </PullToSync>
       <footer className="ln-mobile-actions">
         <button className="ln-mobile-primary" type="button" onClick={() => openEditor(newTask())}>添加待办</button>
         <button type="button" onClick={() => void invoke("request_notifications").catch((e) => setError(String(e)))}>通知权限</button>
