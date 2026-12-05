@@ -1,0 +1,17 @@
+{
+  "app": {
+    "macOSPrivateApi": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "LiteNote"
+      }
+    ]
+  },
+  "bundle": {
+    "targets": [],
+    "android": {
+      "minSdkVersion": 24
+    }
+  }
+}

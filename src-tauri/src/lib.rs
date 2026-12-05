@@ -4,26 +4,35 @@ use std::time::Duration;
 
 use chrono::{Datelike, TimeDelta, Timelike, Months, NaiveDate, DateTime};
 use rusqlite::Connection;
+#[cfg(desktop)]
 use tauri::{
     image::Image,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, LogicalPosition, Manager, PhysicalPosition, PhysicalRect, RunEvent, Runtime,
+    LogicalPosition, PhysicalPosition, PhysicalRect, RunEvent,
     WebviewUrl, WebviewWindowBuilder,
 };
+use tauri::{AppHandle, Manager, Runtime};
 #[cfg(target_os = "macos")]
 use tauri::{ActivationPolicy, TitleBarStyle};
+#[cfg(desktop)]
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+#[cfg(desktop)]
 use tauri_plugin_notification::NotificationExt;
+#[cfg(desktop)]
 use tauri_plugin_window_state::StateFlags;
 
 mod lists;
 mod webdav;
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(desktop)]
 mod widget_windows;
 
 /// 背景提醒轮询间隔
 const REMINDER_POLL_INTERVAL_SECS: u64 = 30;
 
 /// 持久化窗口位置/大小（不含可见性，避免上次隐藏后被恢复成隐藏态导致「启动打不开」）
+#[cfg(desktop)]
 fn window_persist_flags() -> StateFlags {
     StateFlags::SIZE | StateFlags::POSITION
 }
@@ -258,6 +267,7 @@ fn mark_reminded(conn: &Connection, id: &str) {
 /// 计算窗口显示位置：屏幕右上角（钉钉式），距离右边 16px、顶部 60px
 ///
 /// 拿不到 monitor 信息时退回到左上 (60, 60)。
+#[cfg(desktop)]
 fn compute_reminder_position<R: Runtime>(app: &AppHandle<R>) -> (f64, f64) {
     // 默认右上角，跨平台安全值
     let win_w = 380.0_f64;
@@ -276,6 +286,7 @@ fn compute_reminder_position<R: Runtime>(app: &AppHandle<R>) -> (f64, f64) {
 }
 
 /// 格式化通知正文：`待办内容 —— 还有 X 分钟到期`
+#[cfg(desktop)]
 fn format_due_text(text: &str, due_date_ms: i64, now_ms: i64) -> String {
     if due_date_ms <= 0 {
         return text.to_string();
@@ -315,6 +326,7 @@ fn format_due_text(text: &str, due_date_ms: i64, now_ms: i64) -> String {
 }
 
 /// 从 settings 表读取 reminderMode 配置，默认 "popup"
+#[cfg(desktop)]
 fn read_reminder_mode(conn: &Connection) -> String {
     let has_table: bool = conn
         .query_row(
@@ -413,6 +425,7 @@ pub(crate) fn read_setting_bool(conn: &Connection, key: &str, default: bool) -> 
 }
 
 /// 创建并展示一条独立提醒弹窗（置顶 / 不可被主窗口遮挡）
+#[cfg(desktop)]
 fn show_reminder_window<R: Runtime>(app: &AppHandle<R>, row: &ReminderRow) {
     let label = format!("reminder-{}", row.id);
 
@@ -494,6 +507,7 @@ fn show_reminder_window<R: Runtime>(app: &AppHandle<R>, row: &ReminderRow) {
 }
 
 /// 极简 URL 编码（不引外部 crate），仅处理中文 / 空格 / 特殊字符
+#[cfg(desktop)]
 fn urlencoding_simple(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
@@ -510,6 +524,7 @@ fn urlencoding_simple(s: &str) -> String {
 }
 
 /// 检查并发送到期提醒（从 Rust 端直接操作 SQLite）
+#[cfg(desktop)]
 fn check_and_notify(app: &AppHandle, db_path: &std::path::Path) {
     if !db_path.exists() {
         return;
@@ -584,6 +599,7 @@ fn check_and_notify(app: &AppHandle, db_path: &std::path::Path) {
 /// 提醒窗口中的用户操作
 /// - action = "snooze": 延后 delayMinutes 分钟，关闭弹窗
 /// - action = "close" : 仅关闭弹窗（「我知道了」/×，不修改数据）
+#[cfg(desktop)]
 #[tauri::command]
 fn reminder_action(
     app: AppHandle,
@@ -638,6 +654,7 @@ fn reminder_action(
 }
 
 /// 重新注册全局快捷键（前端修改快捷键设置后调用）
+#[cfg(desktop)]
 #[tauri::command]
 fn update_shortcuts(app: AppHandle) -> Result<(), String> {
     app.global_shortcut()
@@ -762,6 +779,7 @@ pub(crate) fn read_setting_string_app<R: Runtime>(
 }
 
 /// 从 settings 表读取快捷键配置并注册全局快捷键（空字符串 = 不注册）
+#[cfg(desktop)]
 fn register_all_shortcuts<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     let (toggle_window, toggle_focus, toggle_pin) = match litenote_db_path(app) {
         Some(db_path) if db_path.exists() => match Connection::open(&db_path) {
@@ -833,6 +851,7 @@ fn register_all_shortcuts<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> 
 }
 
 /// 启动 Rust 端后台提醒轮询（独立于前端，确保 macOS 上窗口隐藏时也能可靠提醒）
+#[cfg(desktop)]
 fn start_rust_reminder_poll(app: &AppHandle) {
     let handle = app.clone();
 
@@ -873,6 +892,7 @@ fn start_rust_reminder_poll(app: &AppHandle) {
     });
 }
 
+#[cfg(desktop)]
 fn tray_image<R: Runtime>(app: &AppHandle<R>) -> Image<'static> {
     if let Some(icon) = app.default_window_icon() {
         return Image::new_owned(icon.rgba().to_vec(), icon.width(), icon.height());
@@ -884,6 +904,7 @@ fn tray_image<R: Runtime>(app: &AppHandle<R>) -> Image<'static> {
     Image::new_owned(rgba, 32, 32)
 }
 
+#[cfg(desktop)]
 fn overlaps_axis(start: i32, length: u32, other_start: i32, other_length: u32) -> bool {
     let start = i64::from(start);
     let other_start = i64::from(other_start);
@@ -893,6 +914,7 @@ fn overlaps_axis(start: i32, length: u32, other_start: i32, other_length: u32) -
         && other_start < start + i64::from(length)
 }
 
+#[cfg(desktop)]
 fn fallback_window_position<'a>(
     bounds: PhysicalRect<i32, u32>,
     work_areas: impl Iterator<Item = &'a PhysicalRect<i32, u32>>,
@@ -926,6 +948,7 @@ fn fallback_window_position<'a>(
 }
 
 /// 保留与任意显示器工作区相交的位置，窗口离屏时优先移到主屏。
+#[cfg(desktop)]
 fn ensure_window_on_screen<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     let (Ok(position), Ok(size), Ok(monitors)) = (
         window.outer_position(),
@@ -942,7 +965,7 @@ fn ensure_window_on_screen<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     }
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[cfg(desktop)]
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
@@ -1057,7 +1080,7 @@ pub fn run() {
         });
 }
 
-#[cfg(test)]
+#[cfg(all(test, desktop))]
 mod window_placement_tests {
     use super::{fallback_window_position, PhysicalPosition, PhysicalRect};
     use tauri::PhysicalSize;
@@ -1137,4 +1160,26 @@ mod window_placement_tests {
             None
         );
     }
+}
+
+#[cfg(target_os = "android")]
+#[tauri::mobile_entry_point]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_sql::Builder::default().build())
+        .plugin(android::plugin())
+        .invoke_handler(tauri::generate_handler![
+            android::create_list, android::rename_list, android::delete_list, android::move_task,
+            android::refresh_reminders, android::request_notifications,
+            webdav::webdav_set_config, webdav::webdav_get_config, webdav::webdav_test,
+            webdav::webdav_sync_now, webdav::webdav_status,
+        ])
+        .setup(|app| {
+            lists::initialize(app.handle())?;
+            let enabled = read_setting_bool(&lists::db(app.handle())?, "webdavEnabled", false);
+            android::schedule_sync(app.handle(), enabled)?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running LiteNote on Android");
 }

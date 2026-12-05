@@ -2,6 +2,13 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "help-window",
   "description": "About / help webview — content only, no extra IPC",
-  "windows": ["help"],
-  "permissions": []
+  "windows": [
+    "help"
+  ],
+  "permissions": [],
+  "platforms": [
+    "windows",
+    "macOS",
+    "linux"
+  ]
 }

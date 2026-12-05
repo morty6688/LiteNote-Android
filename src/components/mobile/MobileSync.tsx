@@ -1,0 +1,151 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { flushTodoWrites } from "@/lib/db";
+import { webdavGetConfig, webdavSetConfig, webdavStatus, webdavSyncNow, webdavTest, type WebdavStatus } from "@/lib/webdav";
+
+const initialStatus: WebdavStatus = { enabled: false, lastSync: 0, lastError: "" };
+
+export function useMobileSync(refresh: () => Promise<void>) {
+  const [status, setStatus] = useState(initialStatus);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const running = useRef(false);
+  const lastSync = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+
+  const updateStatus = useCallback(async () => {
+    const current = await webdavStatus();
+    setStatus(current);
+    if (lastSync.current !== current.lastSync) {
+      lastSync.current = current.lastSync;
+      await refresh();
+    }
+    return current;
+  }, [refresh]);
+
+  const sync = useCallback(async () => {
+    if (running.current) {
+      pending.current = true;
+      return;
+    }
+    running.current = true;
+    try {
+      do {
+        pending.current = false;
+        if (!(await updateStatus()).enabled) return;
+        setBusy(true);
+        await flushTodoWrites();
+        await webdavSyncNow();
+        await refresh();
+        await updateStatus();
+      } while (pending.current);
+    } catch (error) {
+      setStatus((current) => ({ ...current, lastError: String(error) }));
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }, [refresh, updateStatus]);
+
+  useEffect(() => {
+    const resume = () => {
+      if (document.visibilityState === "visible") {
+        void refresh().catch(console.error);
+        void invoke("refresh_reminders").catch(console.error);
+        void sync();
+      }
+    };
+    resume();
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
+    const automatic = window.setInterval(() => {
+      if (document.visibilityState === "visible") void sync();
+    }, 5 * 60_000);
+    const workerStatus = window.setInterval(() => {
+      if (document.visibilityState === "visible") void updateStatus().catch(console.error);
+    }, 10_000);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+      window.clearInterval(automatic);
+      window.clearInterval(workerStatus);
+      window.clearTimeout(timer.current);
+    };
+  }, [refresh, sync, updateStatus]);
+
+  const afterChange = () => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      void flushTodoWrites().then(() => invoke("refresh_reminders")).catch(console.error);
+      void sync();
+    }, 800);
+  };
+
+  return { status, busy, sync, afterChange };
+}
+
+export function MobileSync({ status, busy, sync, close }: Pick<ReturnType<typeof useMobileSync>, "status" | "busy" | "sync"> & { close: () => void }) {
+  const [enabled, setEnabled] = useState(false);
+  const [url, setUrl] = useState("https://dav.jianguoyun.com/dav/");
+  const [user, setUser] = useState("");
+  const [pass, setPass] = useState("");
+  const [hasPassword, setHasPassword] = useState(false);
+  const [path, setPath] = useState("/LiteNote/litenote.json");
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    void webdavGetConfig().then((cfg) => {
+      if (!mounted) return;
+      setEnabled(cfg.enabled);
+      if (cfg.url) setUrl(cfg.url);
+      setUser(cfg.user);
+      setPath(cfg.remotePath);
+      setHasPassword(cfg.hasPassword);
+    }).catch((error) => setMessage(String(error)));
+    return () => { mounted = false; };
+  }, []);
+
+  const save = async (test: boolean) => {
+    const config = { url: url.trim(), user: user.trim(), pass, remotePath: path.trim() };
+    setSaving(true);
+    setMessage("");
+    try {
+      if (test) {
+        setMessage(await webdavTest(config));
+      } else {
+        if (enabled && (!config.url || !config.user || (!pass && !hasPassword))) {
+          setMessage("请填写服务器、账号和坚果云应用密码。");
+          return;
+        }
+        await webdavSetConfig({ ...config, enabled });
+        setHasPassword(hasPassword || !!pass);
+        setPass("");
+        await sync();
+      }
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <section className="ln-mobile-sheet" aria-label="同步设置">
+    <header><h2>WebDAV 同步</h2><button type="button" onClick={close}>返回</button></header>
+    <form onSubmit={(event) => { event.preventDefault(); void save(false); }}>
+      <label className="ln-mobile-inline"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> 启用同步</label>
+      <label>服务器<input type="url" value={url} onChange={(event) => setUrl(event.target.value)} /></label>
+      <label>账号<input autoComplete="username" value={user} onChange={(event) => setUser(event.target.value)} /></label>
+      <label>应用密码<input type="password" autoComplete="new-password" value={pass} placeholder={hasPassword ? "已保存，留空保留" : undefined} onChange={(event) => setPass(event.target.value)} /></label>
+      <label>远端路径<input value={path} onChange={(event) => setPath(event.target.value)} /></label>
+      <p className="ln-mobile-muted">请使用与 Windows 相同的账号和远端路径。</p>
+      <div className="ln-mobile-actions">
+        <button type="button" disabled={saving || busy} onClick={() => void save(true)}>测试连接</button>
+        <button className="ln-mobile-primary" disabled={saving || busy} type="submit">{enabled ? "保存并同步" : "保存"}</button>
+      </div>
+    </form>
+    <p className="ln-mobile-muted">最近成功 {status.lastSync ? new Date(status.lastSync).toLocaleString() : "尚未同步"}</p>
+    <p role="status">{message || (busy ? "同步中…" : status.lastError)}</p>
+  </section>;
+}

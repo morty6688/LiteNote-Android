@@ -29,6 +29,23 @@
 - **多显示器窗口位置恢复**。恢复窗口时会检查所有显示器的工作区，保留副屏上的可见位置，兼容不同缩放比例。窗口完全离屏时优先移回主屏工作区。[上游 PR #21](https://github.com/SeaZhusp/LiteNote/pull/21)
 - **保留手动缩矮的窗口尺寸**。重启应用或从专注模式切回完整模式时，会恢复手动调整过的完整模式窗口尺寸。
 
+## Android 安装与同步
+
+`codex/android` 提供手机版。与 Windows 同步前，先将 Windows 升级到支持设备快照的 `codex/local-main` 版本，并完成一次同步，以导入已有的 `.v2.json` 数据。
+
+在手机的「同步设置」填写相同的 WebDAV 服务器、坚果云账号和远端路径。密码填写坚果云生成的应用密码。关闭同步后仍可使用本机待办。打开 App、手动同步和后台任务使用同一种双向合并方式。后台任务的周期设为 15 分钟，由 Android 择机执行。
+
+### 构建 Android APK
+
+准备 JDK 21、Android SDK 36、NDK 27.2 或更高版本，以及 Rust 的 `aarch64-linux-android` 目标；根据本机路径配置 `JAVA_HOME`、`ANDROID_HOME` 和 `NDK_HOME`。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm tauri android build --debug --apk --target aarch64
+```
+
+APK 位于 `src-tauri/gen/android/app/build/outputs/apk/`。模拟器可添加 `x86_64-linux-android` Rust 目标，并用 `--target x86_64` 构建对应的 APK。
+
 ## 为什么选择轻签
 
 很多待办工具功能越堆越多，体积也越来越大，并不适合「贴在桌面、随手记一笔」。轻签只做一件事：把待办放在你眼前。

@@ -21,7 +21,7 @@ use tauri::{AppHandle, Emitter, Runtime};
 
 use crate::{
     lists, litenote_db_path, now_ms, open_db, read_setting_bool, read_setting_bool_app, read_setting_string,
-    read_setting_string_app, widget_windows, SETTINGS_UPDATED_EVENT,
+    SETTINGS_UPDATED_EVENT,
 };
 
 /// 远端文件名（存于用户配置的 remotePath 目录下，默认 /LiteNote/litenote.json）
@@ -172,6 +172,7 @@ fn basic_auth_header(user: &str, pass: &str) -> Result<reqwest::header::HeaderVa
     reqwest::header::HeaderValue::from_str(&format!("Basic {encoded}")).map_err(|e| format!("认证头构造失败: {e}"))
 }
 
+#[derive(Default)]
 struct ConfigOverride {
     url: Option<String>,
     user: Option<String>,
@@ -278,9 +279,16 @@ fn sync_database(
 }
 
 fn sync_to_webdav<R: Runtime>(app: &AppHandle<R>, config: Option<&ConfigOverride>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    let android_config = ConfigOverride {
+        pass: Some(crate::android::password(app)?),
+        ..ConfigOverride::default()
+    };
+    #[cfg(target_os = "android")]
+    let config = config.or(Some(&android_config));
     let result = sync_database(&mut lists::db(app)?, config, cfg!(desktop), |lists_changed, todos_changed| {
         if lists_changed {
-            widget_windows::schedule_list_refresh(app);
+            notify_lists(app);
         }
         if todos_changed {
             lists::notify_todos(app, None);
@@ -293,6 +301,10 @@ fn sync_to_webdav<R: Runtime>(app: &AppHandle<R>, config: Option<&ConfigOverride
 fn download_from_webdav<R: Runtime>(app: &AppHandle<R>, config: Option<&ConfigOverride>, legacy: bool) -> Result<(), String> {
     let _guard = SYNC_LOCK.lock().map_err(|_| "同步任务锁不可用")?;
     let mut conn = lists::db(app)?;
+    #[cfg(target_os = "android")]
+    let android_config = ConfigOverride { pass: Some(crate::android::password(app)?), ..ConfigOverride::default() };
+    #[cfg(target_os = "android")]
+    let config = config.or(Some(&android_config));
     let remote = Remote::new(&conn, config)?;
     let current = if legacy { None } else { remote.get(&v2_path(&remote.legacy_path))? };
     let snapshot = match current {
@@ -300,9 +312,26 @@ fn download_from_webdav<R: Runtime>(app: &AppHandle<R>, config: Option<&ConfigOv
         None => read_remote(remote.get(&remote.legacy_path)?.ok_or("找不到云端备份")?, 1)?,
     };
     data::restore(&mut conn, snapshot).map_err(lists::db_error)?;
-    widget_windows::schedule_list_refresh(app);
+    notify_lists(app);
     lists::notify_todos(app, None);
     Ok(())
+}
+
+fn notify_lists<R: Runtime>(app: &AppHandle<R>) {
+    #[cfg(desktop)]
+    crate::widget_windows::schedule_list_refresh(app);
+    #[cfg(target_os = "android")]
+    let _ = app.emit(lists::LISTS_EVENT, ());
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn sync_android(path: &std::path::Path, pass: String) -> Result<(), String> {
+    let mut conn = open_db(path)?;
+    if !read_setting_bool(&conn, "webdavEnabled", false) {
+        return Ok(());
+    }
+    let config = ConfigOverride { pass: Some(pass), ..ConfigOverride::default() };
+    sync_database(&mut conn, Some(&config), false, |_, _| {})
 }
 
 fn notify_settings<R: Runtime>(app: &AppHandle<R>) {
@@ -374,8 +403,10 @@ pub async fn webdav_set_config(app: AppHandle, config: WebdavConfigPayload) -> R
         }
         if let Some(pass) = config.pass {
             if !pass.is_empty() {
-                let enc = encrypt_secret(&pass)?;
-                write_setting_string(&app, "webdavPass", &enc)?;
+                #[cfg(desktop)]
+                write_setting_string(&app, "webdavPass", &encrypt_secret(&pass)?)?;
+                #[cfg(target_os = "android")]
+                crate::android::save_password(&app, &pass)?;
             }
         }
         if let Some(remote_path) = config.remote_path {
@@ -385,6 +416,10 @@ pub async fn webdav_set_config(app: AppHandle, config: WebdavConfigPayload) -> R
                 remote_path
             };
             write_setting_string(&app, "webdavRemotePath", &rp)?;
+        }
+        #[cfg(target_os = "android")]
+        if let Some(enabled) = config.enabled {
+            crate::android::schedule_sync(&app, enabled)?;
         }
         Ok(())
     })
@@ -402,7 +437,10 @@ pub async fn webdav_get_config(app: AppHandle) -> Result<serde_json::Value, Stri
         let url = read_setting_string(&conn, "webdavUrl", "");
         let user = read_setting_string(&conn, "webdavUser", "");
         let remote_path = read_setting_string(&conn, "webdavRemotePath", DEFAULT_REMOTE_PATH);
-        let pass_enc = read_setting_string(&conn, "webdavPass", "");
+        #[cfg(desktop)]
+        let has_password = !read_setting_string(&conn, "webdavPass", "").is_empty();
+        #[cfg(target_os = "android")]
+        let has_password = crate::android::has_password(&app)?;
         let last_sync: i64 = read_setting_string(&conn, "webdavLastSync", "0")
             .parse()
             .unwrap_or(0);
@@ -412,7 +450,7 @@ pub async fn webdav_get_config(app: AppHandle) -> Result<serde_json::Value, Stri
             "url": url,
             "user": user,
             "remotePath": remote_path,
-            "hasPassword": !pass_enc.is_empty(),
+            "hasPassword": has_password,
             "lastSync": last_sync,
             "lastError": read_setting_string(&conn, "webdavLastError", ""),
         }))
@@ -440,9 +478,16 @@ pub async fn webdav_test(app: AppHandle, payload: WebdavTestPayload) -> Result<S
         let user = payload.user.trim();
         let mut pass = payload.pass;
         if pass.is_empty() {
-            let saved = read_setting_string_app(&app, "webdavPass", "");
-            if !saved.is_empty() {
-                pass = decrypt_secret(&saved)?;
+            #[cfg(desktop)]
+            {
+                let saved = read_setting_string(&lists::db(&app)?, "webdavPass", "");
+                if !saved.is_empty() {
+                    pass = decrypt_secret(&saved)?;
+                }
+            }
+            #[cfg(target_os = "android")]
+            {
+                pass = crate::android::password(&app)?;
             }
         }
         if url.is_empty() || user.is_empty() || pass.is_empty() {

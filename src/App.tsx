@@ -1,11 +1,14 @@
 import { useEffect } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { MobileApp } from "@/components/mobile/MobileApp";
+import { isAndroid } from "@/lib/lists";
 import { WidgetShell } from "@/components/widget/WidgetShell";
 import { ReminderWindow } from "@/components/window/ReminderWindow";
 import { useAppInit } from "@/hooks/useAppInit";
 import { useSettingsStore } from "@/stores/settingsStore";
 
 function App() {
+  if (isAndroid) return <ErrorBoundary><MobileApp /></ErrorBoundary>;
   // 提醒弹窗窗口（?window=reminder）不挂载主应用，主题等不用关心
   const isReminderWindow =
     new URLSearchParams(window.location.search).get("window") === "reminder";

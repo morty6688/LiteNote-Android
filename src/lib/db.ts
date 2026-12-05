@@ -82,7 +82,7 @@ export interface AppSettings {
 
 // ──────────────── Todo CRUD ────────────────
 
-export async function loadTodos(): Promise<TodoItem[]> {
+export async function loadTodos(listId = currentListId()): Promise<TodoItem[]> {
   await flushTodoWrites();
   const rows = await db.select<
     Array<{
@@ -105,7 +105,7 @@ export async function loadTodos(): Promise<TodoItem[]> {
     }>
   >(
     "SELECT * FROM todos WHERE list_id=$1 ORDER BY sort_order ASC, update_time DESC, id ASC",
-    [currentListId()],
+    [listId],
   );
   return rows.map((r) => ({
     id: r.id,
@@ -127,8 +127,7 @@ export async function loadTodos(): Promise<TodoItem[]> {
   }));
 }
 
-export function insertTodo(item: TodoItem): Promise<void> {
-  const listId = currentListId();
+export function insertTodo(item: TodoItem, listId = currentListId()): Promise<void> {
   return writeTodo(async () => {
     const result = await db.execute(
       `INSERT INTO todos (id,text,color_id,pinned,completed,completed_time,sort_order,
@@ -159,8 +158,7 @@ export function insertTodo(item: TodoItem): Promise<void> {
   });
 }
 
-export function updateTodo(item: TodoItem): Promise<void> {
-  const listId = currentListId();
+export function updateTodo(item: TodoItem, listId = currentListId()): Promise<void> {
   return writeTodo(() => db.execute(
     `UPDATE todos SET text=$2,color_id=$3,pinned=$4,completed=$5,completed_time=$6,
        sort_order=$7,update_time=MAX($8,update_time+1),due_date=$9,reminded=$10,
@@ -190,8 +188,8 @@ export function updateTodo(item: TodoItem): Promise<void> {
 export function updateTodoOrders(
   items: Pick<TodoItem, "id" | "sortOrder">[],
   updateTime: number,
+  listId = currentListId(),
 ): Promise<void> {
-  const listId = currentListId();
   const orders = items.map(({ id, sortOrder }) => ({ id, sortOrder }));
   return writeTodo(() => db.execute(
     `UPDATE todos
@@ -204,12 +202,12 @@ export function updateTodoOrders(
   ));
 }
 
-export function removeTodo(id: string): Promise<void> {
-  return writeTodo(() => db.execute("DELETE FROM todos WHERE id=$1 AND list_id=$2", [id, currentListId()]));
+export function removeTodo(id: string, listId = currentListId()): Promise<void> {
+  return writeTodo(() => db.execute("DELETE FROM todos WHERE id=$1 AND list_id=$2", [id, listId]));
 }
 
-export function clearCompletedTodos(): Promise<void> {
-  return writeTodo(() => db.execute("DELETE FROM todos WHERE completed=1 AND list_id=$1", [currentListId()]));
+export function clearCompletedTodos(listId = currentListId()): Promise<void> {
+  return writeTodo(() => db.execute("DELETE FROM todos WHERE completed=1 AND list_id=$1", [listId]));
 }
 
 // ──────────────── Settings CRUD ────────────────
