@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="160dp"
+    android:viewportWidth="320"
+    android:viewportHeight="160">
+
+    <path android:fillColor="@color/litenote_widget_background"
+        android:pathData="M20,0 H300 Q320,0 320,20 V140 Q320,160 300,160 H20 Q0,160 0,140 V20 Q0,0 20,0 Z" />
+    <path android:fillColor="@color/litenote_widget_row_fill"
+        android:pathData="M21,40 H299 Q307,40 307,48 V66 Q307,74 299,74 H21 Q13,74 13,66 V48 Q13,40 21,40 Z M21,78 H299 Q307,78 307,86 V104 Q307,112 299,112 H21 Q13,112 13,104 V86 Q13,78 21,78 Z M21,116 H299 Q307,116 307,124 V142 Q307,150 299,150 H21 Q13,150 13,142 V124 Q13,116 21,116 Z" />
+    <path android:fillColor="@color/litenote_widget_badge_fill"
+        android:pathData="M261,14 H296 Q307,14 307,24 Q307,34 296,34 H261 Q250,34 250,24 Q250,14 261,14 Z" />
+    <path android:fillColor="@color/litenote_widget_badge_ink"
+        android:pathData="M26,24 m-9,0 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0 M267,22 H291 V26 H267 Z" />
+    <path android:fillColor="@color/litenote_widget_foreground"
+        android:pathData="M47,20 H119 V28 H47 Z M42,54 H173 V60 H42 Z M42,92 H154 V98 H42 Z M42,130 H180 V136 H42 Z" />
+    <path android:fillColor="@color/litenote_widget_secondary"
+        android:pathData="M246,54 H292 V60 H246 Z M250,92 H292 V98 H250 Z M239,130 H292 V136 H239 Z" />
+    <path android:fillColor="@color/litenote_widget_priority_urgent"
+        android:pathData="M27,57 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <path android:fillColor="@color/litenote_widget_priority_attention"
+        android:pathData="M27,95 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <path android:fillColor="@color/litenote_widget_priority_normal"
+        android:pathData="M27,133 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+</vector>

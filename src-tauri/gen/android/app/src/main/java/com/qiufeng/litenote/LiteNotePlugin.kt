@@ -76,6 +76,8 @@ private object Credentials {
     }
 }
 
+internal fun liteNoteDatabasePath(context: Context): String? = preferences(context).getString("path", null)
+
 object NativeLiteNote {
     init { System.loadLibrary("litenote_lib") }
 
@@ -86,9 +88,10 @@ object NativeLiteNote {
 
 class LiteNoteSyncWorker(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
     override fun doWork(): Result {
-        val path = preferences(applicationContext).getString("path", null) ?: return Result.success()
+        val path = liteNoteDatabasePath(applicationContext) ?: return Result.success()
         val password = runCatching { Credentials.read(applicationContext) }.getOrElse { return Result.failure() }
         val error = NativeLiteNote.sync(path, password)
+        refreshTodoWidgets(applicationContext)
         Reminders.refresh(applicationContext)
         return when {
             error.isEmpty() -> Result.success()
@@ -100,7 +103,7 @@ class LiteNoteSyncWorker(context: Context, parameters: WorkerParameters) : Worke
 
 private object Reminders {
     fun refresh(context: Context) {
-        val path = preferences(context).getString("path", null) ?: return
+        val path = liteNoteDatabasePath(context) ?: return
         val notifications = NotificationManagerCompat.from(context)
         if (Build.VERSION.SDK_INT >= 33 && ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED) return
@@ -168,7 +171,14 @@ class LiteNotePlugin(private val host: Activity) : Plugin(host) {
         } else {
             jobs.cancelUniqueWork(SYNC_WORK)
         }
+        refreshTodoWidgets(host)
         Reminders.refresh(host)
+        JSObject()
+    }
+
+    @Command
+    fun refreshWidgets(invoke: Invoke) = respond(invoke) {
+        refreshTodoWidgets(host)
         JSObject()
     }
 

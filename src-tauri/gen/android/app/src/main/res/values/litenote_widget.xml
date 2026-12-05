@@ -1,0 +1,35 @@
+<resources>
+    <color name="litenote_widget_background">#EDF3FD</color>
+    <color name="litenote_widget_border">#D8E4F7</color>
+    <color name="litenote_widget_foreground">#182135</color>
+    <color name="litenote_widget_secondary">#4C5D76</color>
+    <color name="litenote_widget_row_fill">#FDFEFF</color>
+    <color name="litenote_widget_badge_fill">#DAE8FF</color>
+    <color name="litenote_widget_badge_ink">#254E91</color>
+    <color name="litenote_widget_overdue">#A32B35</color>
+    <color name="litenote_widget_priority_normal">#64748B</color>
+    <color name="litenote_widget_priority_attention">#D97706</color>
+    <color name="litenote_widget_priority_important">#EA580C</color>
+    <color name="litenote_widget_priority_urgent">#DC2626</color>
+
+    <string name="widget_todo_title">轻签待办</string>
+    <string name="widget_todo_description">显示未完成待办、所属清单与截止时间</string>
+    <string name="widget_open_app">打开轻签开始使用</string>
+    <string name="widget_empty">暂无未完成待办</string>
+    <string name="widget_count">%1$d 项待办</string>
+    <string name="widget_default_list">默认清单</string>
+    <string name="widget_pinned_title">↑ %1$s</string>
+    <string name="widget_due_overdue">逾期 %1$s</string>
+    <string name="widget_due_today">今天 %1$s</string>
+    <string name="widget_due_tomorrow">明天 %1$s</string>
+    <string name="widget_configure">设置小部件显示范围</string>
+    <string name="widget_choose_lists">小部件显示哪些清单</string>
+    <string name="widget_all_lists">全部清单</string>
+    <string name="widget_save_lists">保存</string>
+    <string name="widget_lists_unavailable">暂时无法读取清单，请打开轻签后重试。</string>
+
+    <style name="Theme.LiteNote.WidgetConfig" parent="Theme.lite_note">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+</resources>

@@ -3,6 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { flushTodoWrites } from "@/lib/db";
 import { webdavGetConfig, webdavSetConfig, webdavStatus, webdavSyncNow, webdavTest, type WebdavStatus } from "@/lib/webdav";
 
+function afterWidgetDataChange() {
+  void invoke("refresh_todo_widgets").catch(console.error);
+}
+
 const initialStatus: WebdavStatus = { enabled: false, lastSync: 0, lastError: "" };
 
 export function useMobileSync(refresh: () => Promise<void>) {
@@ -35,7 +39,7 @@ export function useMobileSync(refresh: () => Promise<void>) {
         if (!(await updateStatus()).enabled) return;
         setBusy(true);
         await flushTodoWrites();
-        await webdavSyncNow();
+        await webdavSyncNow().finally(afterWidgetDataChange);
         await refresh();
         await updateStatus();
       } while (pending.current);
@@ -74,6 +78,7 @@ export function useMobileSync(refresh: () => Promise<void>) {
   }, [refresh, sync, updateStatus]);
 
   const afterChange = () => {
+    void flushTodoWrites().then(afterWidgetDataChange).catch(console.error);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       void flushTodoWrites().then(() => invoke("refresh_reminders")).catch(console.error);
