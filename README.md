@@ -1,17 +1,10 @@
-<!-- markdownlint-disable -->
-
-<div align="center">
-
-<img src="./src-tauri/icons/icon.png" width="120" alt="轻签图标">
-
 # 轻签 LiteNote for Android
 
-本地待办与清单，支持与 Windows 通过 WebDAV 双向同步。<br>
-基于 Tauri 2 + React 构建。
+![轻签图标](./src-tauri/icons/128x128.png)
+
+本地待办与清单，支持与 Windows 通过 WebDAV 双向同步。基于 Tauri 2 + React 构建。
 
 [English](README_EN.md)
-
-</div>
 
 ## 功能
 
@@ -42,4 +35,6 @@ Windows 构建需要系统允许创建符号链接。当前 [Gradle 构建任务
 
 ## 来源与许可证
 
-本项目基于 [上游 LiteNote](https://github.com/SeaZhusp/LiteNote)，采用 [MIT](LICENSE) 许可证。
+安卓版基于 `morty6688/LiteNote` 的 Windows 维护分支 `codex/local-main` 开发。与安卓版兼容的 Windows 同步实现也在该分支维护。 [Windows 维护分支](https://github.com/morty6688/LiteNote/tree/codex/local-main)
+
+项目源自上游 LiteNote，采用 MIT 许可证。 [上游 LiteNote](https://github.com/SeaZhusp/LiteNote) · [MIT 许可证](LICENSE)

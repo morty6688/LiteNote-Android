@@ -1,17 +1,10 @@
-<!-- markdownlint-disable -->
-
-<div align="center">
-
-<img src="./src-tauri/icons/icon.png" width="120" alt="LiteNote icon">
-
 # LiteNote for Android
 
-Local tasks and lists with two-way WebDAV sync to Windows.<br>
-Built with Tauri 2 and React.
+![LiteNote icon](./src-tauri/icons/128x128.png)
+
+Local tasks and lists with two-way WebDAV sync to Windows. Built with Tauri 2 and React.
 
 [简体中文](README.md)
-
-</div>
 
 ## Features
 
@@ -42,4 +35,6 @@ Building on Windows requires permission to create symbolic links. The current [G
 
 ## Attribution and license
 
-Based on [upstream LiteNote](https://github.com/SeaZhusp/LiteNote) and licensed under the [MIT License](LICENSE).
+LiteNote for Android is based on the `codex/local-main` branch of `morty6688/LiteNote`. That branch also maintains the Windows sync implementation compatible with Android. [Windows maintenance branch](https://github.com/morty6688/LiteNote/tree/codex/local-main)
+
+The project originated from upstream LiteNote and is licensed under the MIT License. [Upstream LiteNote](https://github.com/SeaZhusp/LiteNote) · [MIT License](LICENSE)
