@@ -1,26 +1,34 @@
-import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
-import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type CollisionDetection, type Modifier } from "@dnd-kit/core";
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { Icon } from "@/components/Icon";
 import { RecurrencePicker } from "@/components/widget/RecurrencePicker";
 import { db, flushTodoWrites, insertTodo, updateTodo } from "@/lib/db";
 import { currentListId, DEFAULT_LIST_ID, LISTS_EVENT, selectMobileList, type TodoListInfo } from "@/lib/lists";
 import { TODO_COLOR_CSS_VAR } from "@/lib/todoImportanceColors";
-import { sortTodos } from "@/lib/todoSort";
+import { prioritySortGroup, sortTodos } from "@/lib/todoSort";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useTodoStore } from "@/stores/todoStore";
 import { TODO_COLOR_IDS, type RecurrenceType, type TodoItem } from "@/types/todo";
-import { MobileSync, useMobileSync } from "./MobileSync";
+import { MobileSettings, useMobileSync } from "./MobileSync";
 import { PullToSync } from "./PullToSync";
 import "./mobile.css";
 
 const priorityNames = { none: "普通", attention: "注意", important: "重要", urgent: "紧急" };
 const recurrenceNames = { none: "不重复", daily: "每天", weekly: "每周", monthly: "每月" };
 
-function listName(list: TodoListInfo): string {
-  return list.name || "默认清单";
+const keepDragVertical: Modifier = ({ transform }) => ({ ...transform, x: 0 });
+
+const closestTaskInGroup: CollisionDetection = (args) => closestCenter({
+  ...args,
+  droppableContainers: args.droppableContainers.filter(({ data }) => data.current?.group === args.active.data.current?.group),
+});
+
+function listName(list?: TodoListInfo): string {
+  return list?.name || "默认清单";
 }
 
 function dateInput(timestamp: number): string {
@@ -29,18 +37,173 @@ function dateInput(timestamp: number): string {
   return new Date(timestamp - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-function TaskRow({ item, complete, edit }: { item: TodoItem; complete: () => void; edit: () => void }) {
-  const sortable = useSortable({ id: item.id, disabled: item.completed });
-  return <li className="ln-mobile-task" ref={sortable.setNodeRef} style={{
-    transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition,
-    borderInlineStartColor: TODO_COLOR_CSS_VAR[item.colorId], opacity: sortable.isDragging ? 0.75 : 1,
+function ListPicker({ open, anchorRef, lists, active, onSelect, onClose }: {
+  open: boolean; anchorRef: RefObject<HTMLButtonElement | null>; lists: TodoListInfo[];
+  active: string; onSelect: (id: string) => void; onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    const anchor = anchorRef.current;
+    if (!open || !dialog || !anchor) return;
+
+    const position = () => {
+      const { left, bottom, width } = anchor.getBoundingClientRect();
+      dialog.style.setProperty("--ln-picker-left", `${left}px`);
+      dialog.style.setProperty("--ln-picker-top", `${bottom + 6}px`);
+      dialog.style.setProperty("--ln-picker-width", `${width}px`);
+    };
+    position();
+    dialog.showModal();
+    dialog.querySelector<HTMLButtonElement>("[aria-current]")?.focus();
+    window.addEventListener("resize", position);
+    return () => {
+      window.removeEventListener("resize", position);
+      dialog.close();
+    };
+  }, [anchorRef, open]);
+
+  return <dialog id="mobile-list-picker" className="ln-mobile-list-picker" ref={ref} aria-label="切换清单"
+    onCancel={(event) => { event.preventDefault(); onClose(); }}
+    onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <ul className="ln-mobile-picker-options">
+      {lists.map((list) => <li key={list.id}>
+        <button type="button" aria-current={list.id === active ? "true" : undefined} onClick={() => onSelect(list.id)}>
+          <span>{listName(list)}</span>
+          {list.id === active && <Icon name="check" className="ln-mobile-icon" />}
+        </button>
+      </li>)}
+    </ul>
+  </dialog>;
+}
+
+function ListManager({ lists, active, hasTodos, select, apply, close }: {
+  lists: TodoListInfo[]; active: string; hasTodos: boolean; select: (id: string) => Promise<void>;
+  apply: (operation: () => Promise<unknown>) => Promise<void>; close: () => void;
+}) {
+  const [editing, setEditing] = useState<"rename" | "create" | "delete" | null>(null);
+  const [name, setName] = useState("");
+  const [target, setTarget] = useState("");
+  const [busy, setBusy] = useState(false);
+  const currentName = listName(lists.find((list) => list.id === active));
+  const isDefault = active === DEFAULT_LIST_ID;
+  const destinations = lists.filter((list) => list.id !== active);
+
+  const edit = (next: typeof editing) => {
+    setEditing(next);
+    setName(next === "rename" ? currentName : "");
+    setTarget("");
+  };
+
+  const submit = async (operation: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await apply(operation);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveName = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    void submit(async () => {
+      if (editing === "rename") {
+        await invoke("rename_list", { listId: active, name: trimmed });
+      } else {
+        const id = await invoke<string>("create_list", { name: trimmed });
+        await select(id);
+      }
+    });
+  };
+
+  const nameForm = <form className={editing === "rename" ? "ln-mobile-list-form" : undefined} onSubmit={saveName}>
+    <label>清单名称<input required autoFocus value={name} maxLength={48} disabled={busy}
+      onChange={(event) => setName(event.target.value)} /></label>
+    <div className="ln-mobile-actions">
+      <button type="button" disabled={busy} onClick={() => edit(null)}>取消</button>
+      <button type="submit" className="ln-mobile-primary" disabled={busy || !name.trim()}>
+        {editing === "rename" ? "保存名称" : "创建清单"}
+      </button>
+    </div>
+  </form>;
+
+  return <section className="ln-mobile-sheet ln-mobile-list-manager" aria-labelledby="mobile-list-manager-title">
+    <header><h2 id="mobile-list-manager-title">管理清单</h2><button type="button" disabled={busy} onClick={close}>返回</button></header>
+    <section className="ln-mobile-panel" aria-labelledby="mobile-current-list-title">
+      <div className="ln-mobile-current-list">
+        <div>
+          <h3 id="mobile-current-list-title">当前清单</h3>
+          <p>{currentName}</p>
+        </div>
+        <div className="ln-mobile-actions">
+          <button type="button" disabled={busy} aria-expanded={editing === "rename"}
+            onClick={() => edit(editing === "rename" ? null : "rename")}>重命名</button>
+          <button type="button" className="ln-mobile-delete-list" disabled={busy || isDefault}
+            aria-expanded={editing === "delete"} aria-describedby={isDefault ? "mobile-default-list-note" : undefined}
+            onClick={() => edit(editing === "delete" ? null : "delete")}>删除</button>
+        </div>
+      </div>
+      {isDefault && <p className="ln-mobile-muted" id="mobile-default-list-note">默认清单不可删除</p>}
+      {editing === "rename" && nameForm}
+      {editing === "delete" && !isDefault && <div className="ln-mobile-list-form">
+        <p>删除「{currentName}」？</p>
+        {hasTodos && <label>将待办移动到<select value={target} disabled={busy} onChange={(event) => setTarget(event.target.value)}>
+          <option value="">选择接收清单</option>
+          {destinations.map((list) => <option key={list.id} value={list.id}>{listName(list)}</option>)}
+        </select></label>}
+        <div className="ln-mobile-actions">
+          <button type="button" disabled={busy} onClick={() => edit(null)}>取消</button>
+          <button type="button" className="ln-mobile-delete-list" disabled={busy || (hasTodos && !destinations.some((list) => list.id === target))}
+            onClick={() => void submit(async () => {
+              await flushTodoWrites();
+              await invoke("delete_list", { listId: active, target: hasTodos ? target : null }).catch(async (failure) => {
+                await useTodoStore.getState().reloadFromDb().catch(console.error);
+                throw failure;
+              });
+            })}>确认删除</button>
+        </div>
+      </div>}
+    </section>
+    <section className="ln-mobile-panel" aria-label="新建清单">
+      {editing === "create" ? <><h3>新建清单</h3>{nameForm}</> :
+        <button type="button" className="ln-mobile-new-list" disabled={busy} onClick={() => edit("create")}>
+          <Icon name="plus" className="ln-mobile-icon" />新建清单
+        </button>}
+    </section>
+  </section>;
+}
+
+function TaskSummary({ item }: { item: TodoItem }) {
+  return <>
+    <span className="ln-mobile-task-title">
+      {item.pinned && <Icon name="pushpin-fill" className="ln-mobile-pin" />}
+      <span>{item.text || "未命名待办"}</span>
+    </span>
+    {(item.dueDate > 0 || item.progress > 0) && <small>
+      {item.dueDate > 0 && <span>{new Date(item.dueDate).toLocaleString()}</span>}
+      {item.progress > 0 && <span>{item.progress}%</span>}
+    </small>}
+  </>;
+}
+
+function TaskRow({ item, group, complete, edit }: { item: TodoItem; group: number; complete: () => void; edit: () => void }) {
+  const sortable = useSortable({ id: item.id, data: { group }, disabled: item.completed });
+  return <li className="ln-mobile-task" ref={sortable.setNodeRef} data-dragging={sortable.isDragging} data-completed={item.completed} style={{
+    transform: CSS.Translate.toString(sortable.transform),
+    transition: sortable.transition, borderInlineStartColor: TODO_COLOR_CSS_VAR[item.colorId],
   }}>
-    <input type="checkbox" aria-label={`完成 ${item.text}`} checked={item.completed} onChange={complete} />
-    <button type="button" className="ln-mobile-task-text" onClick={edit}>
-      <span>{item.pinned ? "↑ " : ""}{item.text || "未命名待办"}</span>
-      {(item.dueDate > 0 || item.progress > 0) && <small>{item.dueDate > 0 ? new Date(item.dueDate).toLocaleString() : ""} {item.progress > 0 ? `${item.progress}%` : ""}</small>}
-    </button>
-    {!item.completed && <button type="button" className="ln-mobile-handle" aria-label={`排序 ${item.text}`} {...sortable.attributes} {...sortable.listeners}>≡</button>}
+    <label className="ln-mobile-task-check">
+      <input type="checkbox" aria-label={`完成 ${item.text}`} checked={item.completed} onChange={complete} />
+    </label>
+    <button type="button" className="ln-mobile-task-text" onClick={edit}><TaskSummary item={item} /></button>
+    {!item.completed && <button type="button" ref={sortable.setActivatorNodeRef} className="ln-mobile-handle"
+      aria-label={`排序 ${item.text}`} {...sortable.attributes} {...sortable.listeners}>
+      <Icon name="grip" className="ln-mobile-icon" />
+    </button>}
   </li>;
 }
 
@@ -100,18 +263,21 @@ function newTask(): TodoItem {
 
 export function MobileApp() {
   const scrollRef = useRef<HTMLElement>(null);
+  const listTriggerRef = useRef<HTMLButtonElement>(null);
   const [lists, setLists] = useState<TodoListInfo[]>([]);
   const [active, setActive] = useState(DEFAULT_LIST_ID);
-  const [mode, setMode] = useState<"tasks" | "lists" | "sync">("tasks");
+  const [mode, setMode] = useState<"tasks" | "lists" | "pick-list" | "settings">("tasks");
   const [draft, setDraft] = useState<TodoItem | null>(null);
   const [completed, setCompleted] = useState(false);
   const [error, setError] = useState("");
-  const [listLabel, setListLabel] = useState("");
-  const [reassignTo, setReassignTo] = useState("");
+  const [draggedId, setDraggedId] = useState<string | null>(null);
   const todo = useTodoStore();
   const priority = useSettingsStore((settings) => settings.autoSortByPriority);
   const setPriority = useSettingsStore((settings) => settings.setAutoSortByPriority);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
 
   const select = useCallback(async (id: string) => {
     await flushTodoWrites();
@@ -183,43 +349,36 @@ export function MobileApp() {
   };
 
   const visible = sortTodos(todo.todos.filter((item) => item.completed === completed), priority && !completed);
+  const dragged = visible.find((item) => item.id === draggedId);
   return <main className="ln-mobile-shell" ref={scrollRef}>
     {(error || todo.lastError) && <p className="ln-mobile-danger" role="alert">{error || todo.lastError}</p>}
-    {mode === "sync" ? <MobileSync {...sync} close={closePage} /> : draft ? <TaskEditor key={draft.id} draft={draft} lists={lists} active={active}
+    {mode === "settings" ? <MobileSettings {...sync} close={closePage} /> : draft ? <TaskEditor key={draft.id} draft={draft} lists={lists} active={active}
       save={storeTask} move={(todoId, target) => action(() => invoke("move_task", { todoId, source: active, target }), true)}
       remove={() => void action(async () => { todo.deleteTodo(draft.id); await flushTodoWrites(); }, true)} close={closePage} /> : mode === "lists" ?
-      <section className="ln-mobile-sheet" aria-label="管理清单">
-        <header><h2>管理清单</h2><button type="button" onClick={closePage}>返回</button></header>
-        <label>清单名称<input value={listLabel} maxLength={48} onChange={(event) => setListLabel(event.target.value)} /></label>
-        <div className="ln-mobile-actions">
-          <button disabled={!listLabel.trim()} onClick={() => void action(async () => {
-            const list = await invoke<string>("create_list", { name: listLabel });
-            await select(list);
-          }, true)}>新建清单</button>
-          <button disabled={!listLabel.trim()} onClick={() => void action(() => invoke("rename_list", { listId: active, name: listLabel }), true)}>重命名当前清单</button>
-        </div>
-        {active !== DEFAULT_LIST_ID && <>
-          <label>删除时将待办移动到<select value={reassignTo} onChange={(event) => setReassignTo(event.target.value)}>
-            <option value="">选择接收清单</option>
-            {lists.filter((list) => list.id !== active).map((list) => <option key={list.id} value={list.id}>{listName(list)}</option>)}
-          </select></label>
-          <button className="ln-mobile-danger" disabled={!reassignTo} onClick={() => void action(
-            () => invoke("delete_list", { listId: active, target: reassignTo }), true)}>删除当前清单并移动待办</button>
-        </>}
-      </section> : <>
+      <ListManager key={active} lists={lists} active={active} hasTodos={todo.todos.length > 0}
+        select={select} apply={(operation) => action(operation, true)} close={closePage} /> : <>
       <header className="ln-mobile-header">
         <h1>轻签</h1>
-        <div className="ln-mobile-actions">
-          {sync.status.enabled && <button type="button" disabled={sync.busy} onClick={() => void sync.sync()}>{sync.busy ? "同步中…" : "立即同步"}</button>}
-          <button type="button" onClick={() => openPage("sync")}>同步设置</button>
-        </div>
+        <button type="button" className="ln-mobile-settings-button" aria-label="设置" onClick={() => openPage("settings")}>
+          <Icon name="settings" className="ln-mobile-icon" />
+        </button>
       </header>
-      <div className="ln-mobile-actions">
-        <select aria-label="当前清单" value={active} onChange={(event) => void select(event.target.value).catch((e) => setError(String(e)))}>
-          {lists.map((list) => <option key={list.id} value={list.id}>{listName(list)}</option>)}
-        </select>
-        <button type="button" onClick={() => { setListLabel(""); setReassignTo(""); openPage("lists"); }}>管理</button>
+      <div className="ln-mobile-toolbar">
+        <button type="button" ref={listTriggerRef} className="ln-mobile-list-trigger" aria-haspopup="dialog" aria-controls="mobile-list-picker"
+          aria-expanded={mode === "pick-list"} disabled={!lists.length} onClick={() => openPage("pick-list")}>
+          <Icon name="list" className="ln-mobile-icon" />
+          <span>{listName(lists.find((list) => list.id === active))}</span>
+          <Icon name="chevron-down" className="ln-mobile-icon ln-mobile-chevron" />
+        </button>
+        <button type="button" className="ln-mobile-manage" disabled={!lists.length} onClick={() => openPage("lists")}>管理</button>
+        <button type="button" className="ln-mobile-primary ln-mobile-add" onClick={() => openEditor(newTask())}>
+          <Icon name="plus" className="ln-mobile-icon" />添加待办
+        </button>
       </div>
+      <ListPicker open={mode === "pick-list"} anchorRef={listTriggerRef} lists={lists} active={active} onClose={closePage} onSelect={(id) => {
+        closePage();
+        if (id !== active) void select(id).catch((e) => setError(String(e)));
+      }} />
       <div className="ln-mobile-filters">
         <nav aria-label="待办视图">
           <button type="button" aria-pressed={!completed} onClick={() => setCompleted(false)}>进行中</button>
@@ -229,20 +388,30 @@ export function MobileApp() {
       </div>
       <PullToSync scrollRef={scrollRef} enabled={sync.status.enabled} busy={sync.busy}
         onSync={sync.sync} lastError={sync.status.lastError}>
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={({ active: from, over }) => {
-          if (over && from.id !== over.id) { todo.reorderTodos(String(from.id), String(over.id), priority); sync.afterChange(); }
-        }}>
+        <DndContext sensors={sensors} collisionDetection={closestTaskInGroup} modifiers={[keepDragVertical]}
+          onDragStart={({ active: source }) => setDraggedId(String(source.id))} onDragCancel={() => setDraggedId(null)}
+          onDragEnd={({ active: source, over }) => {
+            setDraggedId(null);
+            if (!over || source.id === over.id) return;
+            todo.reorderTodos(String(source.id), String(over.id), priority);
+            sync.afterChange();
+          }}>
           <SortableContext items={visible.map((item) => item.id)} strategy={verticalListSortingStrategy}>
             <ul className="ln-mobile-list">{visible.map((item) => <TaskRow key={item.id} item={item}
+              group={priority ? prioritySortGroup(item) : Number(item.pinned)}
               complete={() => { todo.toggleCompleted(item.id); sync.afterChange(); }} edit={() => openEditor(item)} />)}</ul>
           </SortableContext>
+          <DragOverlay dropAnimation={null}>
+            {dragged && <div className="ln-mobile-task ln-mobile-drag-preview" aria-hidden="true"
+              style={{ borderInlineStartColor: TODO_COLOR_CSS_VAR[dragged.colorId] }}>
+              <span className="ln-mobile-task-check"><span className="ln-mobile-check-placeholder" /></span>
+              <div className="ln-mobile-task-text"><TaskSummary item={dragged} /></div>
+              <span className="ln-mobile-handle"><Icon name="grip" className="ln-mobile-icon" /></span>
+            </div>}
+          </DragOverlay>
         </DndContext>
-        {!visible.length && <p className="ln-mobile-muted">{completed ? "暂无已完成待办" : "当前清单没有进行中的待办"}</p>}
+        {!visible.length && <p className="ln-mobile-empty">{completed ? "暂无已完成待办" : "当前清单没有进行中的待办"}</p>}
       </PullToSync>
-      <footer className="ln-mobile-actions">
-        <button className="ln-mobile-primary" type="button" onClick={() => openEditor(newTask())}>添加待办</button>
-        <button type="button" onClick={() => void invoke("request_notifications").catch((e) => setError(String(e)))}>通知权限</button>
-      </footer>
     </>}
   </main>;
 }

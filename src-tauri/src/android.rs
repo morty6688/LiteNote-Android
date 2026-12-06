@@ -89,10 +89,12 @@ pub(crate) fn rename_list(app: AppHandle, list_id: String, name: String) -> Resu
 }
 
 #[tauri::command]
-pub(crate) fn delete_list(app: AppHandle, list_id: String, target: String) -> Result<(), String> {
-    lists::delete_list_in_db(&mut lists::db(&app)?, &list_id, Some(&target))?;
+pub(crate) fn delete_list(app: AppHandle, list_id: String, target: Option<String>) -> Result<(), String> {
+    lists::delete_list_in_db(&mut lists::db(&app)?, &list_id, target.as_deref())?;
     let _ = app.emit(lists::LISTS_EVENT, ());
-    lists::notify_todos(&app, Some(&[&list_id, &target]));
+    if let Some(target) = target.as_deref() {
+        lists::notify_todos(&app, Some(&[&list_id, target]));
+    }
     Ok(())
 }
 

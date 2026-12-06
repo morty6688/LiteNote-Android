@@ -89,7 +89,7 @@ export function useMobileSync(refresh: () => Promise<void>) {
   return { status, busy, sync, afterChange };
 }
 
-export function MobileSync({ status, busy, sync, close }: Pick<ReturnType<typeof useMobileSync>, "status" | "busy" | "sync"> & { close: () => void }) {
+export function MobileSettings({ status, busy, sync, close }: Pick<ReturnType<typeof useMobileSync>, "status" | "busy" | "sync"> & { close: () => void }) {
   const [enabled, setEnabled] = useState(false);
   const [url, setUrl] = useState("https://dav.jianguoyun.com/dav/");
   const [user, setUser] = useState("");
@@ -97,6 +97,7 @@ export function MobileSync({ status, busy, sync, close }: Pick<ReturnType<typeof
   const [hasPassword, setHasPassword] = useState(false);
   const [path, setPath] = useState("/LiteNote/litenote.json");
   const [message, setMessage] = useState("");
+  const [notificationError, setNotificationError] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -136,9 +137,27 @@ export function MobileSync({ status, busy, sync, close }: Pick<ReturnType<typeof
     }
   };
 
-  return <section className="ln-mobile-sheet" aria-label="同步设置">
-    <header><h2>WebDAV 同步</h2><button type="button" onClick={close}>返回</button></header>
-    <form onSubmit={(event) => { event.preventDefault(); void save(false); }}>
+  return <section className="ln-mobile-sheet" aria-labelledby="mobile-settings-title">
+    <header><h2 id="mobile-settings-title">设置</h2><button type="button" onClick={close}>返回</button></header>
+    <section className="ln-mobile-panel" aria-labelledby="mobile-notifications-title">
+      <div className="ln-mobile-panel-heading">
+        <h3 id="mobile-notifications-title">待办提醒</h3>
+        <button type="button" onClick={() => {
+          setNotificationError("");
+          void invoke("request_notifications").catch((error) => setNotificationError(String(error)));
+        }}>通知权限</button>
+      </div>
+      {notificationError && <p role="alert" className="ln-mobile-danger">{notificationError}</p>}
+    </section>
+    <form className="ln-mobile-panel" aria-labelledby="mobile-webdav-title"
+      onSubmit={(event) => { event.preventDefault(); void save(false); }}>
+      <div className="ln-mobile-panel-heading">
+        <h3 id="mobile-webdav-title">WebDAV 同步</h3>
+        {status.enabled && <button type="button" disabled={saving || busy} onClick={() => void sync()}>立即同步</button>}
+      </div>
+      <p className="ln-mobile-muted ln-mobile-sync-status" role="status">
+        {busy ? "同步中…" : status.lastError || (status.lastSync ? `上次同步 ${new Date(status.lastSync).toLocaleString()}` : "尚未同步")}
+      </p>
       <label className="ln-mobile-inline"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> 启用同步</label>
       <label>服务器<input type="url" value={url} onChange={(event) => setUrl(event.target.value)} /></label>
       <label>账号<input autoComplete="username" value={user} onChange={(event) => setUser(event.target.value)} /></label>
@@ -149,8 +168,7 @@ export function MobileSync({ status, busy, sync, close }: Pick<ReturnType<typeof
         <button type="button" disabled={saving || busy} onClick={() => void save(true)}>测试连接</button>
         <button className="ln-mobile-primary" disabled={saving || busy} type="submit">{enabled ? "保存并同步" : "保存"}</button>
       </div>
+      <p className="ln-mobile-status-message" role="status">{message}</p>
     </form>
-    <p className="ln-mobile-muted">最近成功 {status.lastSync ? new Date(status.lastSync).toLocaleString() : "尚未同步"}</p>
-    <p role="status">{message || (busy ? "同步中…" : status.lastError)}</p>
   </section>;
 }
