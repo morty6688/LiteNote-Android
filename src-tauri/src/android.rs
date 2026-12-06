@@ -89,6 +89,11 @@ pub(crate) fn rename_list(app: AppHandle, list_id: String, name: String) -> Resu
 }
 
 #[tauri::command]
+pub(crate) fn set_list_hidden(app: AppHandle, list_id: String, hidden: bool) -> Result<(), String> {
+    lists::set_hidden(&lists::db(&app)?, &list_id, hidden)
+}
+
+#[tauri::command]
 pub(crate) fn delete_list(app: AppHandle, list_id: String, target: Option<String>) -> Result<(), String> {
     lists::delete_list_in_db(&mut lists::db(&app)?, &list_id, target.as_deref())?;
     let _ = app.emit(lists::LISTS_EVENT, ());

@@ -232,7 +232,7 @@ fn sync_database(
     conn: &mut Connection,
     config: Option<&ConfigOverride>,
     import_legacy: bool,
-    on_merge: impl FnOnce(bool, bool),
+    on_merge: impl FnOnce(bool, bool, Vec<String>),
 ) -> Result<(), String> {
     let _guard = SYNC_LOCK.lock().map_err(|_| "同步任务锁不可用")?;
     let result = Remote::new(conn, config)
@@ -250,9 +250,9 @@ fn sync_to_webdav<R: Runtime>(app: &AppHandle<R>, config: Option<&ConfigOverride
     };
     #[cfg(target_os = "android")]
     let config = config.or(Some(&android_config));
-    let result = sync_database(&mut lists::db(app)?, config, cfg!(desktop), |lists_changed, todos_changed| {
+    let result = sync_database(&mut lists::db(app)?, config, cfg!(desktop), |lists_changed, todos_changed, visibility| {
         if lists_changed {
-            notify_lists(app);
+            notify_lists(app, visibility);
         }
         if todos_changed {
             lists::notify_todos(app, None);
@@ -275,15 +275,18 @@ fn download_from_webdav<R: Runtime>(app: &AppHandle<R>, config: Option<&ConfigOv
         Some(response) => read_remote(response, data::VERSION)?,
         None => read_remote(remote.get(&remote.legacy_path)?.ok_or("找不到云端备份")?, 1)?,
     };
-    data::restore(&mut conn, snapshot).map_err(lists::db_error)?;
-    notify_lists(app);
+    let visibility = data::restore(&mut conn, snapshot).map_err(lists::db_error)?;
+    notify_lists(app, visibility);
     lists::notify_todos(app, None);
     Ok(())
 }
 
-fn notify_lists<R: Runtime>(app: &AppHandle<R>) {
+fn notify_lists<R: Runtime>(app: &AppHandle<R>, _visibility: Vec<String>) {
     #[cfg(desktop)]
-    crate::widget_windows::schedule_list_refresh(app);
+    {
+        crate::widget_windows::schedule_list_refresh(app);
+        crate::widget_windows::schedule_visibility_refresh(app, _visibility);
+    }
     #[cfg(target_os = "android")]
     let _ = app.emit(lists::LISTS_EVENT, ());
 }
@@ -295,7 +298,8 @@ pub(crate) fn sync_android(path: &std::path::Path, pass: String) -> Result<(), S
         return Ok(());
     }
     let config = ConfigOverride { pass: Some(pass), ..ConfigOverride::default() };
-    sync_database(&mut conn, Some(&config), false, |_, _| {})
+    lists::migrate(&mut conn).map_err(lists::db_error)?;
+    sync_database(&mut conn, Some(&config), false, |_, _, _| {})
 }
 
 fn notify_settings<R: Runtime>(app: &AppHandle<R>) {

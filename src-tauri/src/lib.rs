@@ -1169,7 +1169,7 @@ pub fn run() {
         .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(android::plugin())
         .invoke_handler(tauri::generate_handler![
-            android::create_list, android::rename_list, android::delete_list, android::move_task,
+            android::create_list, android::rename_list, android::delete_list, android::move_task, android::set_list_hidden,
             android::refresh_reminders, android::refresh_todo_widgets, android::request_notifications,
             webdav::webdav_set_config, webdav::webdav_get_config, webdav::webdav_test,
             webdav::webdav_sync_now, webdav::webdav_status,

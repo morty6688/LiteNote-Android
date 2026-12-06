@@ -19,6 +19,7 @@ import "./mobile.css";
 
 const priorityNames = { none: "普通", attention: "注意", important: "重要", urgent: "紧急" };
 const recurrenceNames = { none: "不重复", daily: "每天", weekly: "每周", monthly: "每月" };
+type MobileList = TodoListInfo & { hidden: 0 | 1 };
 
 const keepDragVertical: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
@@ -78,29 +79,106 @@ function ListPicker({ open, anchorRef, lists, active, onSelect, onClose }: {
   </dialog>;
 }
 
-function ListManager({ lists, active, hasTodos, select, apply, close }: {
-  lists: TodoListInfo[]; active: string; hasTodos: boolean; select: (id: string) => Promise<void>;
-  apply: (operation: () => Promise<unknown>) => Promise<void>; close: () => void;
+function ListDeleteForm({ list, lists, busy, cancel, submit }: {
+  list: MobileList; lists: MobileList[]; busy: boolean; cancel: () => void;
+  submit: (operation: () => Promise<unknown>, returnToTasks?: boolean) => Promise<void>;
 }) {
-  const [editing, setEditing] = useState<"rename" | "create" | "delete" | null>(null);
-  const [name, setName] = useState("");
   const [target, setTarget] = useState("");
+  const [hasTodos, setHasTodos] = useState<boolean | null>(null);
+  const [error, setError] = useState("");
+  const destinations = lists.filter((item) => item.id !== list.id);
+
+  const checkTasks = useCallback(async () => {
+    await flushTodoWrites();
+    const [row] = await db.select<Array<{ hasTodos: number }>>(
+      "SELECT EXISTS(SELECT 1 FROM todos WHERE list_id=$1) AS hasTodos", [list.id],
+    );
+    return Boolean(row.hasTodos);
+  }, [list.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void checkTasks().then((found) => {
+      if (!cancelled) setHasTodos(found);
+    }, (failure) => {
+      if (!cancelled) setError(String(failure));
+    });
+    return () => { cancelled = true; };
+  }, [checkTasks]);
+
+  return <div className="ln-mobile-list-form">
+    <p>删除「{listName(list)}」？</p>
+    {error && <p role="alert" className="ln-mobile-danger">{error}</p>}
+    {hasTodos === null && !error && <p role="status" className="ln-mobile-muted">正在检查清单中的待办…</p>}
+    {hasTodos && <label>将待办移动到<select value={target} disabled={busy} onChange={(event) => setTarget(event.target.value)}>
+      <option value="">选择接收清单</option>
+      {destinations.map((item) => <option key={item.id} value={item.id}>{listName(item)}</option>)}
+    </select></label>}
+    <div className="ln-mobile-actions">
+      <button type="button" disabled={busy} onClick={cancel}>取消</button>
+      <button type="button" className="ln-mobile-delete-list"
+        disabled={busy || hasTodos === null || (hasTodos && !destinations.some((item) => item.id === target))}
+        onClick={() => void submit(async () => {
+          await flushTodoWrites();
+          try {
+            await invoke("delete_list", { listId: list.id, target: hasTodos ? target : null });
+          } catch (failure) {
+            try {
+              setHasTodos(await checkTasks());
+            } catch (checkFailure) {
+              setHasTodos(null);
+              setError(String(checkFailure));
+            }
+            throw failure;
+          }
+        }, !list.hidden)}>确认删除</button>
+    </div>
+  </div>;
+}
+
+function ListManager({ lists, current, select, apply, setHidden, close }: {
+  lists: MobileList[]; current?: MobileList; select: (id: string) => Promise<void>;
+  setHidden: (id: string, hidden: boolean) => Promise<void>;
+  apply: (operation: () => Promise<unknown>, returnToTasks: boolean) => Promise<void>; close: () => void;
+}) {
+  const [editing, setEditing] = useState<"rename" | "create" | null>(null);
+  const [name, setName] = useState("");
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const currentName = listName(lists.find((list) => list.id === active));
+  const active = current?.id;
+  const currentName = listName(current);
   const isDefault = active === DEFAULT_LIST_ID;
-  const destinations = lists.filter((list) => list.id !== active);
+  const hiddenLists = lists.filter((list) => list.hidden);
 
   const edit = (next: typeof editing) => {
     setEditing(next);
     setName(next === "rename" ? currentName : "");
-    setTarget("");
+    setDeleting(null);
   };
 
-  const submit = async (operation: () => Promise<unknown>) => {
+  const toggleDelete = (id: string) => {
+    edit(null);
+    setDeleting(deleting === id ? null : id);
+  };
+
+  const submit = async (operation: () => Promise<unknown>, returnToTasks = true) => {
     if (busy) return;
     setBusy(true);
     try {
-      await apply(operation);
+      await apply(async () => {
+        await operation();
+        if (!returnToTasks) edit(null);
+      }, returnToTasks);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeVisibility = async (id: string, hidden: boolean) => {
+    setBusy(true);
+    try {
+      await setHidden(id, hidden);
+      edit(null);
     } finally {
       setBusy(false);
     }
@@ -111,9 +189,9 @@ function ListManager({ lists, active, hasTodos, select, apply, close }: {
     const trimmed = name.trim();
     if (!trimmed) return;
     void submit(async () => {
-      if (editing === "rename") {
+      if (editing === "rename" && active) {
         await invoke("rename_list", { listId: active, name: trimmed });
-      } else {
+      } else if (editing === "create") {
         const id = await invoke<string>("create_list", { name: trimmed });
         await select(id);
       }
@@ -133,7 +211,7 @@ function ListManager({ lists, active, hasTodos, select, apply, close }: {
 
   return <section className="ln-mobile-sheet ln-mobile-list-manager" aria-labelledby="mobile-list-manager-title">
     <header><h2 id="mobile-list-manager-title">管理清单</h2><button type="button" disabled={busy} onClick={close}>返回</button></header>
-    <section className="ln-mobile-panel" aria-labelledby="mobile-current-list-title">
+    {active && <section className="ln-mobile-panel" aria-labelledby="mobile-current-list-title">
       <div className="ln-mobile-current-list">
         <div>
           <h3 id="mobile-current-list-title">当前清单</h3>
@@ -142,38 +220,44 @@ function ListManager({ lists, active, hasTodos, select, apply, close }: {
         <div className="ln-mobile-actions">
           <button type="button" disabled={busy} aria-expanded={editing === "rename"}
             onClick={() => edit(editing === "rename" ? null : "rename")}>重命名</button>
+          <button type="button" disabled={busy} onClick={() => void changeVisibility(active, true)}>隐藏</button>
           <button type="button" className="ln-mobile-delete-list" disabled={busy || isDefault}
-            aria-expanded={editing === "delete"} aria-describedby={isDefault ? "mobile-default-list-note" : undefined}
-            onClick={() => edit(editing === "delete" ? null : "delete")}>删除</button>
+            aria-expanded={deleting === active} aria-describedby={isDefault ? "mobile-default-list-note" : undefined}
+            onClick={() => toggleDelete(active)}>删除</button>
         </div>
       </div>
       {isDefault && <p className="ln-mobile-muted" id="mobile-default-list-note">默认清单不可删除</p>}
       {editing === "rename" && nameForm}
-      {editing === "delete" && !isDefault && <div className="ln-mobile-list-form">
-        <p>删除「{currentName}」？</p>
-        {hasTodos && <label>将待办移动到<select value={target} disabled={busy} onChange={(event) => setTarget(event.target.value)}>
-          <option value="">选择接收清单</option>
-          {destinations.map((list) => <option key={list.id} value={list.id}>{listName(list)}</option>)}
-        </select></label>}
-        <div className="ln-mobile-actions">
-          <button type="button" disabled={busy} onClick={() => edit(null)}>取消</button>
-          <button type="button" className="ln-mobile-delete-list" disabled={busy || (hasTodos && !destinations.some((list) => list.id === target))}
-            onClick={() => void submit(async () => {
-              await flushTodoWrites();
-              await invoke("delete_list", { listId: active, target: hasTodos ? target : null }).catch(async (failure) => {
-                await useTodoStore.getState().reloadFromDb().catch(console.error);
-                throw failure;
-              });
-            })}>确认删除</button>
-        </div>
-      </div>}
-    </section>
+      {current && deleting === active && !isDefault && <ListDeleteForm key={active} list={current} lists={lists} busy={busy}
+        cancel={() => edit(null)} submit={submit} />}
+    </section>}
     <section className="ln-mobile-panel" aria-label="新建清单">
       {editing === "create" ? <><h3>新建清单</h3>{nameForm}</> :
         <button type="button" className="ln-mobile-new-list" disabled={busy} onClick={() => edit("create")}>
           <Icon name="plus" className="ln-mobile-icon" />新建清单
         </button>}
     </section>
+    {hiddenLists.length > 0 && <section className="ln-mobile-panel" aria-labelledby="mobile-hidden-lists-title">
+      <h3 id="mobile-hidden-lists-title">已隐藏清单</h3>
+      <ul className="ln-mobile-hidden-lists">
+        {hiddenLists.map((list) => <li key={list.id}>
+          <div className="ln-mobile-hidden-list-row">
+            <span>{listName(list)}</span>
+            <div className="ln-mobile-actions">
+              <button type="button" className="ln-mobile-restore-list" disabled={busy} aria-label={`恢复显示 ${listName(list)}`}
+                onClick={() => void changeVisibility(list.id, false)}>恢复显示</button>
+              <button type="button" className="ln-mobile-delete-list" disabled={busy || list.id === DEFAULT_LIST_ID}
+                aria-label={`删除 ${listName(list)}`} aria-expanded={deleting === list.id}
+                aria-describedby={list.id === DEFAULT_LIST_ID ? "mobile-hidden-default-list-note" : undefined}
+                onClick={() => toggleDelete(list.id)}>删除</button>
+            </div>
+          </div>
+          {list.id === DEFAULT_LIST_ID && <p className="ln-mobile-muted" id="mobile-hidden-default-list-note">默认清单不可删除</p>}
+          {deleting === list.id && list.id !== DEFAULT_LIST_ID && <ListDeleteForm list={list} lists={lists} busy={busy}
+            cancel={() => edit(null)} submit={submit} />}
+        </li>)}
+      </ul>
+    </section>}
   </section>;
 }
 
@@ -264,7 +348,8 @@ function newTask(): TodoItem {
 export function MobileApp() {
   const scrollRef = useRef<HTMLElement>(null);
   const listTriggerRef = useRef<HTMLButtonElement>(null);
-  const [lists, setLists] = useState<TodoListInfo[]>([]);
+  const listRefresh = useRef(0);
+  const [lists, setLists] = useState<MobileList[]>([]);
   const [active, setActive] = useState(DEFAULT_LIST_ID);
   const [mode, setMode] = useState<"tasks" | "lists" | "pick-list" | "settings">("tasks");
   const [draft, setDraft] = useState<TodoItem | null>(null);
@@ -287,10 +372,17 @@ export function MobileApp() {
   }, []);
 
   const refresh = useCallback(async () => {
-    const rows = await db.select<TodoListInfo[]>("SELECT id,name FROM lists WHERE deleted=0 ORDER BY id!='default',rowid");
+    const sequence = ++listRefresh.current;
+    const rows = await db.select<MobileList[]>(
+      `SELECT lists.id,name,COALESCE(list_visibility.hidden,0) AS hidden
+       FROM lists LEFT JOIN list_visibility ON list_visibility.list_id=lists.id
+       WHERE deleted=0 ORDER BY lists.id!='default',lists.rowid`,
+    );
+    if (sequence !== listRefresh.current) return;
     setLists(rows);
     const id = currentListId();
-    await select(rows.some((list) => list.id === id) ? id : DEFAULT_LIST_ID);
+    const visibleLists = rows.filter((list) => !list.hidden);
+    await select(visibleLists.find((list) => list.id === id)?.id ?? visibleLists[0]?.id ?? DEFAULT_LIST_ID);
   }, [select]);
 
   const sync = useMobileSync(refresh);
@@ -332,6 +424,17 @@ export function MobileApp() {
     }
   };
 
+  const setHidden = async (id: string, hidden: boolean) => {
+    try {
+      setError("");
+      await invoke("set_list_hidden", { listId: id, hidden });
+      await refresh();
+      sync.afterChange();
+    } catch (failure) {
+      setError(String(failure));
+    }
+  };
+
   const storeTask = async (item: TodoItem) => {
     if (!item.text || (item.id && !todo.todos.some((existing) => existing.id === item.id))) return;
     await action(async () => {
@@ -348,15 +451,17 @@ export function MobileApp() {
     }, true);
   };
 
-  const visible = sortTodos(todo.todos.filter((item) => item.completed === completed), priority && !completed);
+  const visibleLists = lists.filter((list) => !list.hidden);
+  const current = visibleLists.find((list) => list.id === active);
+  const visible = current ? sortTodos(todo.todos.filter((item) => item.completed === completed), priority && !completed) : [];
   const dragged = visible.find((item) => item.id === draggedId);
   return <main className="ln-mobile-shell" ref={scrollRef}>
     {(error || todo.lastError) && <p className="ln-mobile-danger" role="alert">{error || todo.lastError}</p>}
     {mode === "settings" ? <MobileSettings {...sync} close={closePage} /> : draft ? <TaskEditor key={draft.id} draft={draft} lists={lists} active={active}
       save={storeTask} move={(todoId, target) => action(() => invoke("move_task", { todoId, source: active, target }), true)}
       remove={() => void action(async () => { todo.deleteTodo(draft.id); await flushTodoWrites(); }, true)} close={closePage} /> : mode === "lists" ?
-      <ListManager key={active} lists={lists} active={active} hasTodos={todo.todos.length > 0}
-        select={select} apply={(operation) => action(operation, true)} close={closePage} /> : <>
+      <ListManager key={current?.id} lists={lists} current={current}
+        select={select} apply={action} setHidden={setHidden} close={closePage} /> : <>
       <header className="ln-mobile-header">
         <h1>轻签</h1>
         <button type="button" className="ln-mobile-settings-button" aria-label="设置" onClick={() => openPage("settings")}>
@@ -365,27 +470,27 @@ export function MobileApp() {
       </header>
       <div className="ln-mobile-toolbar">
         <button type="button" ref={listTriggerRef} className="ln-mobile-list-trigger" aria-haspopup="dialog" aria-controls="mobile-list-picker"
-          aria-expanded={mode === "pick-list"} disabled={!lists.length} onClick={() => openPage("pick-list")}>
+          aria-expanded={mode === "pick-list"} disabled={!visibleLists.length} onClick={() => openPage("pick-list")}>
           <Icon name="list" className="ln-mobile-icon" />
-          <span>{listName(lists.find((list) => list.id === active))}</span>
+          <span>{current || !lists.length ? listName(current) : "暂无可见清单"}</span>
           <Icon name="chevron-down" className="ln-mobile-icon ln-mobile-chevron" />
         </button>
         <button type="button" className="ln-mobile-manage" disabled={!lists.length} onClick={() => openPage("lists")}>管理</button>
-        <button type="button" className="ln-mobile-primary ln-mobile-add" onClick={() => openEditor(newTask())}>
+        <button type="button" className="ln-mobile-primary ln-mobile-add" disabled={!current} onClick={() => openEditor(newTask())}>
           <Icon name="plus" className="ln-mobile-icon" />添加待办
         </button>
       </div>
-      <ListPicker open={mode === "pick-list"} anchorRef={listTriggerRef} lists={lists} active={active} onClose={closePage} onSelect={(id) => {
+      <ListPicker open={mode === "pick-list"} anchorRef={listTriggerRef} lists={visibleLists} active={active} onClose={closePage} onSelect={(id) => {
         closePage();
         if (id !== active) void select(id).catch((e) => setError(String(e)));
       }} />
-      <div className="ln-mobile-filters">
+      {current && <div className="ln-mobile-filters">
         <nav aria-label="待办视图">
           <button type="button" aria-pressed={!completed} onClick={() => setCompleted(false)}>进行中</button>
           <button type="button" aria-pressed={completed} onClick={() => setCompleted(true)}>已完成</button>
         </nav>
         <label className="ln-mobile-inline"><input type="checkbox" checked={priority} onChange={(event) => setPriority(event.target.checked)} /> 优先级排序</label>
-      </div>
+      </div>}
       <PullToSync scrollRef={scrollRef} enabled={sync.status.enabled} busy={sync.busy}
         onSync={sync.sync} lastError={sync.status.lastError}>
         <DndContext sensors={sensors} collisionDetection={closestTaskInGroup} modifiers={[keepDragVertical]}
@@ -410,7 +515,8 @@ export function MobileApp() {
             </div>}
           </DragOverlay>
         </DndContext>
-        {!visible.length && <p className="ln-mobile-empty">{completed ? "暂无已完成待办" : "当前清单没有进行中的待办"}</p>}
+        {current && !visible.length && <p className="ln-mobile-empty">{completed ? "暂无已完成待办" : "当前清单没有进行中的待办"}</p>}
+        {!visibleLists.length && lists.length > 0 && <p className="ln-mobile-empty">可在「管理」中恢复已隐藏的清单。</p>}
       </PullToSync>
     </>}
   </main>;
