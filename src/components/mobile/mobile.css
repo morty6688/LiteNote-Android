@@ -90,7 +90,8 @@ html.ln-mobile, html.ln-mobile body, html.ln-mobile #root {
   margin: 0;
   width: max(12rem, var(--ln-picker-width));
   max-width: calc(100% - var(--ln-picker-left) - max(1rem, env(safe-area-inset-right)));
-  max-height: min(20rem, calc(100% - var(--ln-picker-top) - max(1rem, env(safe-area-inset-bottom))));
+  max-height: min(20rem, calc(var(--ln-picker-viewport-bottom) - var(--ln-picker-top) - max(1rem, env(safe-area-inset-bottom))));
+  overflow-y: auto;
   border: 1px solid var(--ln-mobile-border);
   border-radius: 0.75rem;
   background: var(--ln-mobile-surface);
@@ -98,8 +99,17 @@ html.ln-mobile, html.ln-mobile body, html.ln-mobile #root {
   box-shadow: 0 8px 24px #17264026;
   overscroll-behavior-y: contain;
 }
+.ln-mobile-list-picker[open] { display: flex; flex-direction: column; }
 .ln-mobile-list-picker::backdrop { background: transparent; }
-.ln-mobile-picker-options { display: grid; gap: 0.25rem; padding: 0.375rem; }
+.ln-mobile-picker-options {
+  min-height: 0;
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.375rem;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
 .ln-mobile-picker-options li { min-width: 0; }
 .ln-mobile-picker-options button {
   display: flex;
@@ -112,6 +122,11 @@ html.ln-mobile, html.ln-mobile body, html.ln-mobile #root {
   overflow-wrap: anywhere;
 }
 .ln-mobile-picker-options button[aria-current] { background: #e9f0fd; color: var(--ln-mobile-accent); }
+.ln-mobile-picker-footer { flex: none; padding: 0.375rem; }
+.ln-mobile-picker-options + .ln-mobile-picker-footer { border-top: 1px solid var(--ln-mobile-border); }
+.ln-mobile-picker-form { display: grid; gap: 0.375rem; }
+.ln-mobile-picker-form input { width: 100%; }
+.ln-mobile-shell .ln-mobile-new-list { display: flex; align-items: center; gap: 0.375rem; width: 100%; color: var(--ln-mobile-accent); }
 
 .ln-mobile-shell input:not([type='checkbox']), .ln-mobile-shell select, .ln-mobile-shell textarea {
   padding: 0.625rem;
@@ -196,7 +211,6 @@ html.ln-mobile, html.ln-mobile body, html.ln-mobile #root {
 .ln-mobile-current-list p { overflow-wrap: anywhere; font-size: 1.0625rem; font-weight: 650; }
 .ln-mobile-list-form { padding-top: 0.875rem; border-top: 1px solid var(--ln-mobile-border); overflow-wrap: anywhere; }
 .ln-mobile-shell .ln-mobile-delete-list { color: #a32b35; background: #fae8e9; }
-.ln-mobile-shell .ln-mobile-new-list { display: flex; align-items: center; gap: 0.375rem; color: var(--ln-mobile-accent); }
 .ln-mobile-hidden-lists li { display: grid; gap: 0.625rem; overflow-wrap: anywhere; }
 .ln-mobile-hidden-lists li + li { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--ln-mobile-border); }
 .ln-mobile-hidden-list-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }

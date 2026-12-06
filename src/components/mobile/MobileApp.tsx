@@ -38,44 +38,91 @@ function dateInput(timestamp: number): string {
   return new Date(timestamp - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-function ListPicker({ open, anchorRef, lists, active, onSelect, onClose }: {
-  open: boolean; anchorRef: RefObject<HTMLButtonElement | null>; lists: TodoListInfo[];
-  active: string; onSelect: (id: string) => void; onClose: () => void;
+function ListPicker({ anchorRef, lists, active, onSelect, onCreate, onClose }: {
+  anchorRef: RefObject<HTMLButtonElement | null>; lists: TodoListInfo[];
+  active: string; onSelect: (id: string) => void; onCreate: (name: string) => Promise<void>; onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [newName, setNewName] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   useLayoutEffect(() => {
     const dialog = ref.current;
     const anchor = anchorRef.current;
-    if (!open || !dialog || !anchor) return;
+    if (!dialog || !anchor) return;
 
+    const viewport = window.visualViewport;
     const position = () => {
       const { left, bottom, width } = anchor.getBoundingClientRect();
       dialog.style.setProperty("--ln-picker-left", `${left}px`);
       dialog.style.setProperty("--ln-picker-top", `${bottom + 6}px`);
       dialog.style.setProperty("--ln-picker-width", `${width}px`);
+      dialog.style.setProperty("--ln-picker-viewport-bottom", `${viewport ? viewport.offsetTop + viewport.height : window.innerHeight}px`);
     };
     position();
     dialog.showModal();
     dialog.querySelector<HTMLButtonElement>("[aria-current]")?.focus();
     window.addEventListener("resize", position);
+    viewport?.addEventListener("resize", position);
+    viewport?.addEventListener("scroll", position);
     return () => {
       window.removeEventListener("resize", position);
+      viewport?.removeEventListener("resize", position);
+      viewport?.removeEventListener("scroll", position);
       dialog.close();
     };
-  }, [anchorRef, open]);
+  }, [anchorRef]);
+
+  const cancelCreation = () => {
+    setNewName(null);
+    setError("");
+  };
+
+  const create = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = newName?.trim();
+    if (!name || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onCreate(name);
+    } catch (failure) {
+      setError(String(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return <dialog id="mobile-list-picker" className="ln-mobile-list-picker" ref={ref} aria-label="切换清单"
-    onCancel={(event) => { event.preventDefault(); onClose(); }}
-    onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <ul className="ln-mobile-picker-options">
+    onCancel={(event) => {
+      event.preventDefault();
+      if (busy) return;
+      if (newName !== null) cancelCreation();
+      else onClose();
+    }}
+    onClick={(event) => { if (!busy && event.target === event.currentTarget) onClose(); }}>
+    {lists.length > 0 && <ul className="ln-mobile-picker-options">
       {lists.map((list) => <li key={list.id}>
-        <button type="button" aria-current={list.id === active ? "true" : undefined} onClick={() => onSelect(list.id)}>
+        <button type="button" aria-current={list.id === active ? "true" : undefined} disabled={busy} onClick={() => onSelect(list.id)}>
           <span>{listName(list)}</span>
           {list.id === active && <Icon name="check" className="ln-mobile-icon" />}
         </button>
       </li>)}
-    </ul>
+    </ul>}
+    <div className="ln-mobile-picker-footer">
+      {newName === null ? <button type="button" className="ln-mobile-new-list" onClick={() => setNewName("")}>
+        <Icon name="plus" className="ln-mobile-icon" />新建清单
+      </button> : <form className="ln-mobile-picker-form" onSubmit={(event) => void create(event)}>
+        <input aria-label="清单名称" placeholder="清单名称" required autoFocus value={newName} maxLength={48} disabled={busy}
+          onChange={(event) => setNewName(event.target.value)} />
+        <div className="ln-mobile-actions">
+          <button type="button" disabled={busy} onClick={cancelCreation}>取消</button>
+          <button type="submit" className="ln-mobile-primary" disabled={busy || !newName.trim()}>创建清单</button>
+        </div>
+        {error && <p className="ln-mobile-danger" role="alert">{error}</p>}
+      </form>}
+    </div>
   </dialog>;
 }
 
@@ -136,12 +183,12 @@ function ListDeleteForm({ list, lists, busy, cancel, submit }: {
   </div>;
 }
 
-function ListManager({ lists, current, select, apply, setHidden, close }: {
-  lists: MobileList[]; current?: MobileList; select: (id: string) => Promise<void>;
+function ListManager({ lists, current, apply, setHidden, close }: {
+  lists: MobileList[]; current?: MobileList;
   setHidden: (id: string, hidden: boolean) => Promise<void>;
   apply: (operation: () => Promise<unknown>, returnToTasks: boolean) => Promise<void>; close: () => void;
 }) {
-  const [editing, setEditing] = useState<"rename" | "create" | null>(null);
+  const [editingName, setEditingName] = useState(false);
   const [name, setName] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -150,14 +197,14 @@ function ListManager({ lists, current, select, apply, setHidden, close }: {
   const isDefault = active === DEFAULT_LIST_ID;
   const hiddenLists = lists.filter((list) => list.hidden);
 
-  const edit = (next: typeof editing) => {
-    setEditing(next);
-    setName(next === "rename" ? currentName : "");
+  const editName = (open: boolean) => {
+    setEditingName(open);
+    setName(open ? currentName : "");
     setDeleting(null);
   };
 
   const toggleDelete = (id: string) => {
-    edit(null);
+    editName(false);
     setDeleting(deleting === id ? null : id);
   };
 
@@ -167,7 +214,7 @@ function ListManager({ lists, current, select, apply, setHidden, close }: {
     try {
       await apply(async () => {
         await operation();
-        if (!returnToTasks) edit(null);
+        if (!returnToTasks) editName(false);
       }, returnToTasks);
     } finally {
       setBusy(false);
@@ -178,7 +225,7 @@ function ListManager({ lists, current, select, apply, setHidden, close }: {
     setBusy(true);
     try {
       await setHidden(id, hidden);
-      edit(null);
+      editName(false);
     } finally {
       setBusy(false);
     }
@@ -187,25 +234,16 @@ function ListManager({ lists, current, select, apply, setHidden, close }: {
   const saveName = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = name.trim();
-    if (!trimmed) return;
-    void submit(async () => {
-      if (editing === "rename" && active) {
-        await invoke("rename_list", { listId: active, name: trimmed });
-      } else if (editing === "create") {
-        const id = await invoke<string>("create_list", { name: trimmed });
-        await select(id);
-      }
-    });
+    if (!active || !trimmed) return;
+    void submit(() => invoke("rename_list", { listId: active, name: trimmed }));
   };
 
-  const nameForm = <form className={editing === "rename" ? "ln-mobile-list-form" : undefined} onSubmit={saveName}>
+  const nameForm = <form className="ln-mobile-list-form" onSubmit={saveName}>
     <label>清单名称<input required autoFocus value={name} maxLength={48} disabled={busy}
       onChange={(event) => setName(event.target.value)} /></label>
     <div className="ln-mobile-actions">
-      <button type="button" disabled={busy} onClick={() => edit(null)}>取消</button>
-      <button type="submit" className="ln-mobile-primary" disabled={busy || !name.trim()}>
-        {editing === "rename" ? "保存名称" : "创建清单"}
-      </button>
+      <button type="button" disabled={busy} onClick={() => editName(false)}>取消</button>
+      <button type="submit" className="ln-mobile-primary" disabled={busy || !name.trim()}>保存名称</button>
     </div>
   </form>;
 
@@ -218,8 +256,8 @@ function ListManager({ lists, current, select, apply, setHidden, close }: {
           <p>{currentName}</p>
         </div>
         <div className="ln-mobile-actions">
-          <button type="button" disabled={busy} aria-expanded={editing === "rename"}
-            onClick={() => edit(editing === "rename" ? null : "rename")}>重命名</button>
+          <button type="button" disabled={busy} aria-expanded={editingName}
+            onClick={() => editName(!editingName)}>重命名</button>
           <button type="button" disabled={busy} onClick={() => void changeVisibility(active, true)}>隐藏</button>
           <button type="button" className="ln-mobile-delete-list" disabled={busy || isDefault}
             aria-expanded={deleting === active} aria-describedby={isDefault ? "mobile-default-list-note" : undefined}
@@ -227,16 +265,10 @@ function ListManager({ lists, current, select, apply, setHidden, close }: {
         </div>
       </div>
       {isDefault && <p className="ln-mobile-muted" id="mobile-default-list-note">默认清单不可删除</p>}
-      {editing === "rename" && nameForm}
+      {editingName && nameForm}
       {current && deleting === active && !isDefault && <ListDeleteForm key={active} list={current} lists={lists} busy={busy}
-        cancel={() => edit(null)} submit={submit} />}
+        cancel={() => editName(false)} submit={submit} />}
     </section>}
-    <section className="ln-mobile-panel" aria-label="新建清单">
-      {editing === "create" ? <><h3>新建清单</h3>{nameForm}</> :
-        <button type="button" className="ln-mobile-new-list" disabled={busy} onClick={() => edit("create")}>
-          <Icon name="plus" className="ln-mobile-icon" />新建清单
-        </button>}
-    </section>
     {hiddenLists.length > 0 && <section className="ln-mobile-panel" aria-labelledby="mobile-hidden-lists-title">
       <h3 id="mobile-hidden-lists-title">已隐藏清单</h3>
       <ul className="ln-mobile-hidden-lists">
@@ -254,7 +286,7 @@ function ListManager({ lists, current, select, apply, setHidden, close }: {
           </div>
           {list.id === DEFAULT_LIST_ID && <p className="ln-mobile-muted" id="mobile-hidden-default-list-note">默认清单不可删除</p>}
           {deleting === list.id && list.id !== DEFAULT_LIST_ID && <ListDeleteForm list={list} lists={lists} busy={busy}
-            cancel={() => edit(null)} submit={submit} />}
+            cancel={() => editName(false)} submit={submit} />}
         </li>)}
       </ul>
     </section>}
@@ -435,6 +467,15 @@ export function MobileApp() {
     }
   };
 
+  const createList = async (name: string) => {
+    setError("");
+    const id = await invoke<string>("create_list", { name });
+    selectMobileList(id);
+    await refresh().catch((failure) => setError(String(failure)));
+    sync.afterChange();
+    closePage();
+  };
+
   const storeTask = async (item: TodoItem) => {
     if (!item.text || (item.id && !todo.todos.some((existing) => existing.id === item.id))) return;
     await action(async () => {
@@ -461,7 +502,7 @@ export function MobileApp() {
       save={storeTask} move={(todoId, target) => action(() => invoke("move_task", { todoId, source: active, target }), true)}
       remove={() => void action(async () => { todo.deleteTodo(draft.id); await flushTodoWrites(); }, true)} close={closePage} /> : mode === "lists" ?
       <ListManager key={current?.id} lists={lists} current={current}
-        select={select} apply={action} setHidden={setHidden} close={closePage} /> : <>
+        apply={action} setHidden={setHidden} close={closePage} /> : <>
       <header className="ln-mobile-header">
         <h1>轻签</h1>
         <button type="button" className="ln-mobile-settings-button" aria-label="设置" onClick={() => openPage("settings")}>
@@ -470,7 +511,7 @@ export function MobileApp() {
       </header>
       <div className="ln-mobile-toolbar">
         <button type="button" ref={listTriggerRef} className="ln-mobile-list-trigger" aria-haspopup="dialog" aria-controls="mobile-list-picker"
-          aria-expanded={mode === "pick-list"} disabled={!visibleLists.length} onClick={() => openPage("pick-list")}>
+          aria-expanded={mode === "pick-list"} onClick={() => openPage("pick-list")}>
           <Icon name="list" className="ln-mobile-icon" />
           <span>{current || !lists.length ? listName(current) : "暂无可见清单"}</span>
           <Icon name="chevron-down" className="ln-mobile-icon ln-mobile-chevron" />
@@ -480,10 +521,10 @@ export function MobileApp() {
           <Icon name="plus" className="ln-mobile-icon" />添加待办
         </button>
       </div>
-      <ListPicker open={mode === "pick-list"} anchorRef={listTriggerRef} lists={visibleLists} active={active} onClose={closePage} onSelect={(id) => {
+      {mode === "pick-list" && <ListPicker anchorRef={listTriggerRef} lists={visibleLists} active={active} onCreate={createList} onClose={closePage} onSelect={(id) => {
         closePage();
         if (id !== active) void select(id).catch((e) => setError(String(e)));
-      }} />
+      }} />}
       {current && <div className="ln-mobile-filters">
         <nav aria-label="待办视图">
           <button type="button" aria-pressed={!completed} onClick={() => setCompleted(false)}>进行中</button>
