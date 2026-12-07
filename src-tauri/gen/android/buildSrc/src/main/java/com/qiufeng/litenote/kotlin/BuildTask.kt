@@ -1,5 +1,6 @@
+package com.qiufeng.litenote.kotlin
+
 import java.io.File
-import org.apache.tools.ant.taskdefs.condition.Os
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.logging.LogLevel
@@ -9,60 +10,35 @@ import org.gradle.api.tasks.TaskAction
 open class BuildTask : DefaultTask() {
     @Input
     var rootDirRel: String? = null
+
     @Input
     var target: String? = null
+
     @Input
     var release: Boolean? = null
 
     @TaskAction
     fun assemble() {
-        val executable = """C:\Users\morty\AppData\Local\Author Software\nvm\nodejs\v24.21.0\node""";
-        try {
-            runTauriCli(executable)
-        } catch (e: Exception) {
-            if (Os.isFamily(Os.FAMILY_WINDOWS)) {
-                // Try different Windows-specific extensions
-                val fallbacks = listOf(
-                    "$executable.exe",
-                    "$executable.cmd",
-                    "$executable.bat",
-                )
-
-                var lastException: Exception = e
-                for (fallback in fallbacks) {
-                    try {
-                        runTauriCli(fallback)
-                        return
-                    } catch (fallbackException: Exception) {
-                        lastException = fallbackException
-                    }
-                }
-                throw lastException
-            } else {
-                throw e;
-            }
+        val rootDirRel = rootDirRel ?: throw GradleException("rootDirRel is not set")
+        val target = target ?: throw GradleException("target is not set")
+        val release = release ?: throw GradleException("release is not set")
+        val appRoot = File(project.projectDir, rootDirRel).canonicalFile.parentFile
+        val tauriCli = appRoot.resolve("node_modules/@tauri-apps/cli/tauri.js")
+        if (!tauriCli.isFile) {
+            throw GradleException("Tauri CLI is missing. Run pnpm install --frozen-lockfile in $appRoot.")
         }
-    }
-
-    fun runTauriCli(executable: String) {
-        val rootDirRel = rootDirRel ?: throw GradleException("rootDirRel cannot be null")
-        val target = target ?: throw GradleException("target cannot be null")
-        val release = release ?: throw GradleException("release cannot be null")
-        val args = listOf("tauri", "android", "android-studio-script");
 
         project.exec {
-            workingDir(File(project.projectDir, rootDirRel))
-            executable(executable)
-            args(args)
+            workingDir(appRoot)
+            executable("node")
+            args(tauriCli.absolutePath, "android", "android-studio-script")
             if (project.logger.isEnabled(LogLevel.DEBUG)) {
                 args("-vv")
-            } else if (project.logger.isEnabled(LogLevel.INFO)) {
-                args("-v")
             }
             if (release) {
                 args("--release")
             }
-            args(listOf("--target", target))
+            args("--target", target)
         }.assertNormalExitValue()
     }
 }

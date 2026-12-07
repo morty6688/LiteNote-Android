@@ -46,7 +46,9 @@ pnpm tauri android build --debug --apk --target aarch64
 
 Find the APK under `src-tauri/gen/android/app/build/outputs/apk/`. For an x86_64 emulator, install the `x86_64-linux-android` Rust target and build with `--target x86_64`.
 
-Building on Windows requires permission to create symbolic links. The current [Gradle build task](src-tauri/gen/android/buildSrc/src/main/java/com/qiufeng/litenote/kotlin/BuildTask.kt) uses a machine-specific Node.js path. Adjust it for your environment when building on another machine.
+Add Node.js to `PATH`. Building on Windows also requires permission to create symbolic links. Download the arm64 Debug APK from [Actions](https://github.com/morty6688/LiteNote-Android/actions) or the signed APK from [Releases](https://github.com/morty6688/LiteNote-Android/releases).
+
+To build a signed Release APK, set `LITENOTE_ANDROID_KEYSTORE_PROPERTIES` to a signing configuration file outside the repository. Set `storeFile`, `storePassword`, `keyAlias`, and `keyPassword` in that file. The `storeFile` path can be relative to the configuration file. Then run `pnpm tauri android build --apk --target aarch64`.
 
 ## Attribution and license
 

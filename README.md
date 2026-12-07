@@ -46,7 +46,9 @@ pnpm tauri android build --debug --apk --target aarch64
 
 APK 位于 `src-tauri/gen/android/app/build/outputs/apk/`。构建 x86_64 模拟器版本时，安装 `x86_64-linux-android` Rust 目标，并使用 `--target x86_64`。
 
-Windows 构建需要系统允许创建符号链接。当前 [Gradle 构建任务](src-tauri/gen/android/buildSrc/src/main/java/com/qiufeng/litenote/kotlin/BuildTask.kt) 使用开发机的 Node.js 绝对路径，换机器构建时需按本机环境调整。
+请将 Node.js 加入 `PATH`。Windows 构建还需要系统允许创建符号链接。可在 [Actions](https://github.com/morty6688/LiteNote-Android/actions) 下载 arm64 Debug APK，在 [Releases](https://github.com/morty6688/LiteNote-Android/releases) 下载正式签名的 APK。
+
+构建签名的 Release APK 时，先设置环境变量 `LITENOTE_ANDROID_KEYSTORE_PROPERTIES` 指向仓库外的签名配置文件。配置文件填写 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`，其中 `storeFile` 可以是相对该配置文件的路径。然后运行 `pnpm tauri android build --apk --target aarch64`。
 
 ## 来源与许可证
 

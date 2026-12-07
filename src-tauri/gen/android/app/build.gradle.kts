@@ -13,6 +13,14 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val releaseSigningFile = rootProject.file(
+    providers.environmentVariable("LITENOTE_ANDROID_KEYSTORE_PROPERTIES")
+        .getOrElse("keystore.properties")
+)
+val releaseSigningProperties = releaseSigningFile.takeIf { it.isFile }?.let { propertiesFile ->
+    Properties().apply { propertiesFile.inputStream().use { load(it) } }
+}
+
 android {
     compileSdk = 36
     namespace = "com.qiufeng.litenote"
@@ -23,6 +31,16 @@ android {
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        if (releaseSigningProperties != null) {
+            create("release") {
+                storeFile = releaseSigningFile.parentFile.resolve(releaseSigningProperties.getValue("storeFile") as String)
+                storePassword = releaseSigningProperties.getValue("storePassword") as String
+                keyAlias = releaseSigningProperties.getValue("keyAlias") as String
+                keyPassword = releaseSigningProperties.getValue("keyPassword") as String
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -37,6 +55,7 @@ android {
             }
         }
         getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
