@@ -1,0 +1,147 @@
+name: Android Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        name: Validate the release source
+        shell: bash
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          version="$(jq -er '.version' src-tauri/tauri.conf.json)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Set an x.y.z version in src-tauri/tauri.conf.json."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The release tag must match v$version in src-tauri/tauri.conf.json."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" != tag && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Run signing verification from main."
+            exit 1
+          fi
+          printf 'tag=v%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    uses: ./.github/workflows/android.yml
+    with:
+      release: true
+
+  sign-and-publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    environment: android-release
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: LiteNote-Android-arm64-release-unsigned
+          path: ${{ runner.temp }}/unsigned-apk
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Sign and verify the arm64 APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          : "${ANDROID_KEYSTORE_BASE64:?Missing Android keystore}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing Android keystore password}"
+          : "${ANDROID_KEY_ALIAS:?Missing Android key alias}"
+          mapfile -t unsigned_apks < <(find "$RUNNER_TEMP/unsigned-apk" -type f -name '*.apk')
+          if (( ${#unsigned_apks[@]} != 1 )); then
+            echo "::error::Expected one unsigned arm64 APK."
+            exit 1
+          fi
+
+          umask 077
+          signing_dir="$(mktemp -d "$RUNNER_TEMP/litenote-signing.XXXXXX")"
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$signing_dir/release.p12"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="$RUNNER_TEMP/LiteNote-Android-$RELEASE_TAG-arm64.apk"
+
+          "$tools/zipalign" -f -P 16 4 "${unsigned_apks[0]}" "$signing_dir/aligned.apk"
+          "$tools/apksigner" sign \
+            --ks "$signing_dir/release.p12" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --v4-signing-enabled false --out "$apk" "$signing_dir/aligned.apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          signer="$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          if [[ "$signer" != ed26d82098e3299fb0c7fd1688b11c0d06a62d1f69c5444dc06a5a0461d5081b ]]; then
+            echo "::error::The APK certificate differs from the v1.6.0 release certificate."
+            exit 1
+          fi
+          badging="$("$tools/aapt" dump badging "$apk")"
+          grep -Fq "package: name='com.qiufeng.litenote'" <<< "$badging"
+          grep -Fq "versionName='${RELEASE_TAG#v}'" <<< "$badging"
+          grep -Eq "^native-code: 'arm64-v8a'[[:space:]]*$" <<< "$badging"
+          if grep -q '^application-debuggable' <<< "$badging"; then
+            echo "::error::The release APK is debuggable."
+            exit 1
+          fi
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: LiteNote-Android-cloud-signing-verification
+          path: ${{ runner.temp }}/LiteNote-Android-${{ env.RELEASE_TAG }}-arm64.apk
+          retention-days: 1
+          if-no-files-found: error
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          name="LiteNote-Android-$RELEASE_TAG-arm64.apk"
+          apk="$RUNNER_TEMP/$name"
+          digest="$(sha256sum "$apk" | cut -d ' ' -f 1)"
+          existing="$RUNNER_TEMP/existing-release.json"
+
+          if gh release view "$RELEASE_TAG" --json isDraft,assets > "$existing"; then
+            if jq -e '.isDraft' "$existing" > /dev/null; then
+              gh release upload "$RELEASE_TAG" "$apk" --clobber
+              gh release edit "$RELEASE_TAG" --verify-tag --draft=false
+            elif ! jq -e --arg name "$name" --arg digest "sha256:$digest" \
+              'any(.assets[]; .name == $name and .digest == $digest)' "$existing" > /dev/null; then
+              echo "::error::A different APK is already published for $RELEASE_TAG."
+              exit 1
+            fi
+          else
+            gh release create "$RELEASE_TAG" "$apk" --verify-tag \
+              --title "LiteNote Android $RELEASE_TAG" --generate-notes \
+              --notes "APK SHA-256: $digest"
+          fi
+
+          gh release view "$RELEASE_TAG" --json isDraft,assets,url |
+            jq -er --arg name "$name" --arg digest "sha256:$digest" \
+              'select(.isDraft == false and any(.assets[]; .name == $name and .digest == $digest)) | .url'
