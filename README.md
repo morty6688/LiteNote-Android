@@ -48,6 +48,8 @@ APK 位于 `src-tauri/gen/android/app/build/outputs/apk/`。构建 x86_64 模拟
 
 请将 Node.js 加入 `PATH`。Windows 构建还需要系统允许创建符号链接。可在 [Actions](https://github.com/morty6688/LiteNote-Android/actions) 下载 arm64 Debug APK，在 [Releases](https://github.com/morty6688/LiteNote-Android/releases) 下载正式签名的 APK。
 
+正式发版时，先更新 `src-tauri/tauri.conf.json` 的版本号并推送到 `main`，再为该提交推送匹配的 `vX.Y.Z` tag。GitHub Actions 会构建、签名并发布 arm64 APK。
+
 构建签名的 Release APK 时，先设置环境变量 `LITENOTE_ANDROID_KEYSTORE_PROPERTIES` 指向仓库外的签名配置文件。配置文件填写 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`，其中 `storeFile` 可以是相对该配置文件的路径。然后运行 `pnpm tauri android build --apk --target aarch64`。
 
 ## 来源与许可证

@@ -3,7 +3,6 @@ name: Android Release
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,6 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      revision: ${{ steps.version.outputs.revision }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,21 +26,21 @@ jobs:
         name: Validate the release source
         shell: bash
         run: |
-          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::The release tag must point to a commit on main."
+            exit 1
+          fi
           version="$(jq -er '.version' src-tauri/tauri.conf.json)"
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Set an x.y.z version in src-tauri/tauri.conf.json."
             exit 1
           fi
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "::error::The release tag must match v$version in src-tauri/tauri.conf.json."
             exit 1
           fi
-          if [[ "$GITHUB_REF_TYPE" != tag && "$GITHUB_REF" != refs/heads/main ]]; then
-            echo "::error::Run signing verification from main."
-            exit 1
-          fi
           printf 'tag=v%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'revision=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
@@ -108,38 +108,34 @@ jobs:
             exit 1
           fi
           sha256sum "$apk"
-      - uses: actions/upload-artifact@v7
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: LiteNote-Android-cloud-signing-verification
-          path: ${{ runner.temp }}/LiteNote-Android-${{ env.RELEASE_TAG }}-arm64.apk
-          retention-days: 1
-          if-no-files-found: error
       - name: Publish GitHub Release
-        if: github.ref_type == 'tag'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_REVISION: ${{ needs.prepare.outputs.revision }}
         run: |
           name="LiteNote-Android-$RELEASE_TAG-arm64.apk"
           apk="$RUNNER_TEMP/$name"
           digest="$(sha256sum "$apk" | cut -d ' ' -f 1)"
           existing="$RUNNER_TEMP/existing-release.json"
 
-          if gh release view "$RELEASE_TAG" --json isDraft,assets > "$existing"; then
-            if jq -e '.isDraft' "$existing" > /dev/null; then
-              gh release upload "$RELEASE_TAG" "$apk" --clobber
-              gh release edit "$RELEASE_TAG" --verify-tag --draft=false
-            elif ! jq -e --arg name "$name" --arg digest "sha256:$digest" \
-              'any(.assets[]; .name == $name and .digest == $digest)' "$existing" > /dev/null; then
-              echo "::error::A different APK is already published for $RELEASE_TAG."
-              exit 1
-            fi
-          else
-            gh release create "$RELEASE_TAG" "$apk" --verify-tag \
-              --title "LiteNote Android $RELEASE_TAG" --generate-notes \
-              --notes "APK SHA-256: $digest"
+          if [[ "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq '.sha')" != "$RELEASE_REVISION" ]]; then
+            echo "::error::The remote tag no longer points to the built commit."
+            exit 1
+          fi
+          if ! gh release view "$RELEASE_TAG" --json isDraft,assets > "$existing"; then
+            gh release create "$RELEASE_TAG" --verify-tag --draft \
+              --title "LiteNote Android $RELEASE_TAG" --generate-notes
+            gh release view "$RELEASE_TAG" --json isDraft,assets > "$existing"
+          fi
+
+          if jq -e '.isDraft' "$existing" > /dev/null; then
+            gh release upload "$RELEASE_TAG" "$apk" --clobber
+            gh release view "$RELEASE_TAG" --json assets |
+              jq -e --arg name "$name" --arg digest "sha256:$digest" \
+                'any(.assets[]; .name == $name and .digest == $digest)' > /dev/null
+            gh release edit "$RELEASE_TAG" --verify-tag --draft=false
           fi
 
           gh release view "$RELEASE_TAG" --json isDraft,assets,url |

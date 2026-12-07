@@ -48,6 +48,8 @@ Find the APK under `src-tauri/gen/android/app/build/outputs/apk/`. For an x86_64
 
 Add Node.js to `PATH`. Building on Windows also requires permission to create symbolic links. Download the arm64 Debug APK from [Actions](https://github.com/morty6688/LiteNote-Android/actions) or the signed APK from [Releases](https://github.com/morty6688/LiteNote-Android/releases).
 
+To publish a release, update the version in `src-tauri/tauri.conf.json`, push it to `main`, and push the corresponding `vX.Y.Z` tag for that commit. GitHub Actions builds, signs, and publishes the arm64 APK.
+
 To build a signed Release APK, set `LITENOTE_ANDROID_KEYSTORE_PROPERTIES` to a signing configuration file outside the repository. Set `storeFile`, `storePassword`, `keyAlias`, and `keyPassword` in that file. The `storeFile` path can be relative to the configuration file. Then run `pnpm tauri android build --apk --target aarch64`.
 
 ## Attribution and license
