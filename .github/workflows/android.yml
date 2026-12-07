@@ -30,9 +30,10 @@ jobs:
           java-version: '21'
       - name: Install build tools
         run: |
-          npm install --global pnpm@12.9.1
+          npm install --global --allow-scripts=pnpm pnpm@12.9.1
+          pnpm --version
           rustup target add aarch64-linux-android
-          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
           printf 'NDK_HOME=%s\n' "$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
       - name: Build arm64 APK
         env:
