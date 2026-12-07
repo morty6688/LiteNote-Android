@@ -1,5 +1,3 @@
-package com.qiufeng.litenote.kotlin
-
 import java.io.File
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
@@ -34,6 +32,8 @@ open class BuildTask : DefaultTask() {
             args(tauriCli.absolutePath, "android", "android-studio-script")
             if (project.logger.isEnabled(LogLevel.DEBUG)) {
                 args("-vv")
+            } else if (project.logger.isEnabled(LogLevel.INFO)) {
+                args("-v")
             }
             if (release) {
                 args("--release")
