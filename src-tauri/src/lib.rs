@@ -22,6 +22,7 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_window_state::StateFlags;
 
 mod lists;
+mod todo_appearance;
 mod webdav;
 #[cfg(target_os = "android")]
 mod android;
@@ -1171,6 +1172,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             android::create_list, android::rename_list, android::delete_list, android::move_task, android::set_list_hidden,
             android::refresh_reminders, android::refresh_todo_widgets, android::request_notifications,
+            android::set_todo_priority_colors,
             webdav::webdav_set_config, webdav::webdav_get_config, webdav::webdav_test,
             webdav::webdav_sync_now, webdav::webdav_status,
         ])

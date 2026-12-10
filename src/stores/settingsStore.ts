@@ -7,6 +7,7 @@ import {
   DEFAULT_SETTINGS,
   type ThemeId,
 } from "@/lib/db";
+import type { TodoPriorityColors } from "@/lib/todoImportanceColors";
 
 // ──────────────── 类型定义 ────────────────
 
@@ -19,6 +20,7 @@ export interface SettingsState {
   alwaysOnTop: boolean;
   autoStart: boolean;
   theme: ThemeId;
+  todoPriorityColors: TodoPriorityColors;
   reminderMode: "popup" | "system";
   remindAdvanceMin: number;
   focusMode: boolean;

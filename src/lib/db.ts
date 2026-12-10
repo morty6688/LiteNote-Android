@@ -2,6 +2,7 @@ import Database from "@tauri-apps/plugin-sql";
 import type { TodoItem } from "@/types/todo";
 import type { LocaleMode } from "@/i18n";
 import { currentListId, DEFAULT_LIST_ID } from "@/lib/lists";
+import { parsePriorityColors, type TodoPriorityColors } from "@/lib/todoImportanceColors";
 
 const DB_NAME = "sqlite:litenote.db";
 
@@ -34,6 +35,7 @@ export const DEFAULT_SETTINGS = {
   alwaysOnTop: false,
   autoStart: true,
   theme: "glass" as ThemeId,
+  todoPriorityColors: {} as TodoPriorityColors,
   reminderMode: "popup" as "popup" | "system",
   /** 提醒提前量（分钟），默认 15 分钟 */
   remindAdvanceMin: 15,
@@ -64,6 +66,7 @@ export interface AppSettings {
   readonly alwaysOnTop: boolean;
   readonly autoStart: boolean;
   readonly theme: ThemeId;
+  readonly todoPriorityColors: TodoPriorityColors;
   readonly reminderMode: "popup" | "system";
   readonly remindAdvanceMin: number;
   readonly focusMode: boolean;
@@ -242,6 +245,7 @@ export async function loadSettings(): Promise<AppSettings> {
       result[key] = row.value;
     }
   }
+  result.todoPriorityColors = parsePriorityColors(result.todoPriorityColors);
   return result as unknown as AppSettings;
 }
 

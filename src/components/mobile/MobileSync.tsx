@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { flushTodoWrites } from "@/lib/db";
+import { MOBILE_PRIORITY_NAMES } from "@/lib/todoImportanceColors";
+import { useSettingsStore } from "@/stores/settingsStore";
+import { TODO_COLOR_IDS, type TodoColorId } from "@/types/todo";
 import { webdavGetConfig, webdavSetConfig, webdavStatus, webdavSyncNow, webdavTest, type WebdavStatus } from "@/lib/webdav";
 
 function afterWidgetDataChange() {
@@ -89,6 +92,70 @@ export function useMobileSync(refresh: () => Promise<void>) {
   return { status, busy, sync, afterChange };
 }
 
+function MobilePriorityColor({ id, color, saving, save }: {
+  id: TodoColorId;
+  color?: string;
+  saving: boolean;
+  save: (id: TodoColorId, color: string | null) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const label = MOBILE_PRIORITY_NAMES[id];
+
+  useEffect(() => {
+    const input = ref.current;
+    if (!input) return;
+
+    const savedColor = color ?? getComputedStyle(input).getPropertyValue(`--ln-todo-p-${id}`).trim();
+    input.value = savedColor;
+    const commit = () => {
+      const selected = input.value;
+      input.value = savedColor;
+      if (selected !== savedColor) save(id, selected);
+    };
+    input.addEventListener("change", commit);
+    return () => input.removeEventListener("change", commit);
+  }, [id, color, save]);
+
+  return <div className="ln-mobile-priority-row">
+    <label className="ln-mobile-inline">
+      <span>{label}</span>
+      <input ref={ref} type="color" aria-label={`${label}颜色`} disabled={saving} />
+      {color && <span className="ln-mobile-muted">{color}</span>}
+    </label>
+    <button type="button" aria-label={`恢复${label}默认颜色`} disabled={saving || !color}
+      onClick={() => save(id, null)}>默认</button>
+  </div>;
+}
+
+function MobilePrioritySettings({ sync }: { sync: () => Promise<void> }) {
+  const colors = useSettingsStore((settings) => settings.todoPriorityColors);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const save = useCallback(async (id: TodoColorId, color: string | null) => {
+    setSaving(true);
+    setError("");
+    try {
+      await invoke("set_todo_priority_colors", { colors: { [id]: color } });
+      await useSettingsStore.getState().reloadFromDb();
+      afterWidgetDataChange();
+      void sync();
+    } catch (failure) {
+      setError(String(failure));
+    } finally {
+      setSaving(false);
+    }
+  }, [sync]);
+
+  return <section className="ln-mobile-panel" aria-labelledby="mobile-priority-title">
+    <h3 id="mobile-priority-title">优先级颜色</h3>
+    {TODO_COLOR_IDS.map((id) =>
+      <MobilePriorityColor key={id} id={id} color={colors[id]} saving={saving} save={save} />
+    )}
+    {error && <p role="alert" className="ln-mobile-danger">{error}</p>}
+  </section>;
+}
+
 export function MobileSettings({ status, busy, sync, close }: Pick<ReturnType<typeof useMobileSync>, "status" | "busy" | "sync"> & { close: () => void }) {
   const [enabled, setEnabled] = useState(false);
   const [url, setUrl] = useState("https://dav.jianguoyun.com/dav/");
@@ -139,6 +206,7 @@ export function MobileSettings({ status, busy, sync, close }: Pick<ReturnType<ty
 
   return <section className="ln-mobile-sheet" aria-labelledby="mobile-settings-title">
     <header><h2 id="mobile-settings-title">设置</h2><button type="button" onClick={close}>返回</button></header>
+    <MobilePrioritySettings sync={sync} />
     <section className="ln-mobile-panel" aria-labelledby="mobile-notifications-title">
       <div className="ln-mobile-panel-heading">
         <h3 id="mobile-notifications-title">待办提醒</h3>

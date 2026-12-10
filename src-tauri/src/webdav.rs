@@ -278,6 +278,7 @@ fn download_from_webdav<R: Runtime>(app: &AppHandle<R>, config: Option<&ConfigOv
     let visibility = data::restore(&mut conn, snapshot).map_err(lists::db_error)?;
     notify_lists(app, visibility);
     lists::notify_todos(app, None);
+    notify_settings(app);
     Ok(())
 }
 

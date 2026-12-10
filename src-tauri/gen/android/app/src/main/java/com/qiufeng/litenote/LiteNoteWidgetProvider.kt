@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
+import android.graphics.Color
 import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
@@ -20,6 +21,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 private const val MAX_WIDGET_TASKS = 3
 internal val widgetIo = Executors.newSingleThreadExecutor()
@@ -52,6 +54,7 @@ class LiteNoteWidgetProvider : AppWidgetProvider() {
         widgetIo.execute {
             try {
                 val path = liteNoteDatabasePath(app)
+                val priorityColors = path?.let(::readPriorityColors).orEmpty()
                 val snapshots = mutableMapOf<Set<String>?, WidgetTasks>()
                 val openApp = Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 val launch = PendingIntent.getActivity(app, 0, openApp, PendingIntent.FLAG_IMMUTABLE)
@@ -59,7 +62,7 @@ class LiteNoteWidgetProvider : AppWidgetProvider() {
                 for (id in ids) {
                     val selected = WidgetListSettings.get(app, id)
                     val snapshot = path?.let { snapshots.getOrPut(selected) { readTasks(it, selected) } }
-                    val views = buildWidget(app, snapshot, dates)
+                    val views = buildWidget(app, snapshot, dates, priorityColors)
                     views.setOnClickPendingIntent(R.id.widget_root, launch)
                     val configure = Intent(app, LiteNoteWidgetConfigActivity::class.java)
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -86,7 +89,12 @@ class LiteNoteWidgetProvider : AppWidgetProvider() {
     }
 }
 
-private fun buildWidget(context: Context, snapshot: WidgetTasks?, dates: WidgetDates): RemoteViews {
+private fun buildWidget(
+    context: Context,
+    snapshot: WidgetTasks?,
+    dates: WidgetDates,
+    priorityColors: Map<String, Int>,
+): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.litenote_widget)
     val tasks = snapshot?.tasks.orEmpty()
     views.setViewVisibility(R.id.widget_count, if (snapshot == null) View.GONE else View.VISIBLE)
@@ -125,7 +133,8 @@ private fun buildWidget(context: Context, snapshot: WidgetTasks?, dates: WidgetD
                 "attention" -> R.color.litenote_widget_priority_attention
                 else -> R.color.litenote_widget_priority_normal
             }
-            row.setInt(R.id.widget_task_priority, "setColorFilter", context.getColor(priority))
+            val color = priorityColors[task.priority] ?: context.getColor(priority)
+            row.setInt(R.id.widget_task_priority, "setColorFilter", color)
         }
         views.addView(R.id.widget_tasks, row)
     }
@@ -161,6 +170,20 @@ internal data class WidgetList(val id: String, val name: String)
 private fun openWidgetDatabase(path: String): SQLiteDatabase = SQLiteDatabase.openDatabase(
     path, null, SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS,
 )
+
+private val priorityHexColor = Regex("#[0-9a-fA-F]{6}")
+
+private fun readPriorityColors(path: String): Map<String, Int> = openWidgetDatabase(path).use { db ->
+    db.rawQuery("SELECT value FROM settings WHERE key = 'todoPriorityColors'", null).use { cursor ->
+        val colors = if (cursor.moveToFirst()) runCatching { JSONObject(cursor.getString(0)) }.getOrNull() else null
+        buildMap {
+            for (priority in listOf("none", "attention", "important", "urgent")) {
+                val hex = colors?.optJSONObject(priority)?.optString("color") ?: continue
+                if (priorityHexColor.matches(hex)) put(priority, Color.parseColor(hex))
+            }
+        }
+    }
+}
 
 internal fun readWidgetLists(path: String): List<WidgetList> = openWidgetDatabase(path).use { db ->
     db.rawQuery("SELECT id, name FROM lists WHERE deleted = 0 ORDER BY id != 'default', rowid", null).use { cursor ->

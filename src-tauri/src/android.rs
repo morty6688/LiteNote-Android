@@ -1,11 +1,11 @@
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use jni::{objects::{JClass, JString}, sys::jstring, JNIEnv};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{plugin::{Builder, PluginHandle, TauriPlugin}, AppHandle, Emitter, Manager, Runtime, Wry};
 
-use crate::{lists, litenote_db_path, now_ms, open_db, read_remind_advance_min};
+use crate::{lists, litenote_db_path, now_ms, open_db, read_remind_advance_min, todo_appearance};
 
 pub(crate) fn plugin() -> TauriPlugin<Wry> {
     Builder::new("litenote-android")
@@ -59,6 +59,16 @@ pub(crate) fn refresh_reminders(app: AppHandle) -> Result<(), String> {
 pub(crate) fn refresh_todo_widgets(app: AppHandle) -> Result<(), String> {
     mobile(&app).run_mobile_plugin::<Value>("refreshWidgets", ())
         .map(|_| ()).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn set_todo_priority_colors(
+    app: AppHandle,
+    colors: BTreeMap<String, Option<String>>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || todo_appearance::save_colors(&mut lists::db(&app)?, colors))
+        .await
+        .map_err(|error| format!("后台任务失败: {error}"))?
 }
 
 #[tauri::command]

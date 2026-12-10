@@ -8,7 +8,7 @@ import { Icon } from "@/components/Icon";
 import { RecurrencePicker } from "@/components/widget/RecurrencePicker";
 import { db, flushTodoWrites, insertTodo, updateTodo } from "@/lib/db";
 import { currentListId, DEFAULT_LIST_ID, LISTS_EVENT, selectMobileList, type TodoListInfo } from "@/lib/lists";
-import { TODO_COLOR_CSS_VAR } from "@/lib/todoImportanceColors";
+import { MOBILE_PRIORITY_NAMES, TODO_COLOR_CSS_VAR } from "@/lib/todoImportanceColors";
 import { prioritySortGroup, sortTodos } from "@/lib/todoSort";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useTodoStore } from "@/stores/todoStore";
@@ -17,7 +17,6 @@ import { MobileSettings, useMobileSync } from "./MobileSync";
 import { PullToSync } from "./PullToSync";
 import "./mobile.css";
 
-const priorityNames = { none: "普通", attention: "注意", important: "重要", urgent: "紧急" };
 const recurrenceNames = { none: "不重复", daily: "每天", weekly: "每周", monthly: "每月" };
 type MobileList = TodoListInfo & { hidden: 0 | 1 };
 
@@ -306,11 +305,13 @@ function TaskSummary({ item }: { item: TodoItem }) {
   </>;
 }
 
-function TaskRow({ item, group, complete, edit }: { item: TodoItem; group: number; complete: () => void; edit: () => void }) {
+function TaskRow({ item, group, color, complete, edit }: {
+  item: TodoItem; group: number; color: string; complete: () => void; edit: () => void;
+}) {
   const sortable = useSortable({ id: item.id, data: { group }, disabled: item.completed });
   return <li className="ln-mobile-task" ref={sortable.setNodeRef} data-dragging={sortable.isDragging} data-completed={item.completed} style={{
     transform: CSS.Translate.toString(sortable.transform),
-    transition: sortable.transition, borderInlineStartColor: TODO_COLOR_CSS_VAR[item.colorId],
+    transition: sortable.transition, borderInlineStartColor: color,
   }}>
     <label className="ln-mobile-task-check">
       <input type="checkbox" aria-label={`完成 ${item.text}`} checked={item.completed} onChange={complete} />
@@ -339,7 +340,7 @@ function TaskEditor({ draft, lists, active, save, move, remove, close }: {
       <label>备注<textarea rows={2} value={item.note} onChange={(event) => assign("note", event.target.value)} /></label>
       <div className="ln-mobile-columns">
         <label>优先级<select value={item.colorId} onChange={(event) => assign("colorId", event.target.value as TodoItem["colorId"])}>
-          {TODO_COLOR_IDS.map((priority) => <option value={priority} key={priority}>{priorityNames[priority]}</option>)}
+          {TODO_COLOR_IDS.map((priority) => <option value={priority} key={priority}>{MOBILE_PRIORITY_NAMES[priority]}</option>)}
         </select></label>
         <label>进度（%）<input type="number" min={0} max={100} value={item.progress} onChange={(event) => assign("progress", Number(event.target.value))} /></label>
       </div>
@@ -390,6 +391,7 @@ export function MobileApp() {
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const todo = useTodoStore();
   const priority = useSettingsStore((settings) => settings.autoSortByPriority);
+  const colors = useSettingsStore((settings) => settings.todoPriorityColors);
   const setPriority = useSettingsStore((settings) => settings.setAutoSortByPriority);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -417,7 +419,10 @@ export function MobileApp() {
     await select(visibleLists.find((list) => list.id === id)?.id ?? visibleLists[0]?.id ?? DEFAULT_LIST_ID);
   }, [select]);
 
-  const sync = useMobileSync(refresh);
+  const refreshAfterSync = useCallback(async () => {
+    await Promise.all([refresh(), useSettingsStore.getState().reloadFromDb()]);
+  }, [refresh]);
+  const sync = useMobileSync(refreshAfterSync);
   useEffect(() => {
     document.documentElement.classList.add("ln-mobile");
     void useSettingsStore.getState().init().catch(console.error);
@@ -545,11 +550,12 @@ export function MobileApp() {
           <SortableContext items={visible.map((item) => item.id)} strategy={verticalListSortingStrategy}>
             <ul className="ln-mobile-list">{visible.map((item) => <TaskRow key={item.id} item={item}
               group={priority ? prioritySortGroup(item) : Number(item.pinned)}
+              color={colors[item.colorId] ?? TODO_COLOR_CSS_VAR[item.colorId]}
               complete={() => { todo.toggleCompleted(item.id); sync.afterChange(); }} edit={() => openEditor(item)} />)}</ul>
           </SortableContext>
           <DragOverlay dropAnimation={null}>
             {dragged && <div className="ln-mobile-task ln-mobile-drag-preview" aria-hidden="true"
-              style={{ borderInlineStartColor: TODO_COLOR_CSS_VAR[dragged.colorId] }}>
+              style={{ borderInlineStartColor: colors[dragged.colorId] ?? TODO_COLOR_CSS_VAR[dragged.colorId] }}>
               <span className="ln-mobile-task-check"><span className="ln-mobile-check-placeholder" /></span>
               <div className="ln-mobile-task-text"><TaskSummary item={dragged} /></div>
               <span className="ln-mobile-handle"><Icon name="grip" className="ln-mobile-icon" /></span>

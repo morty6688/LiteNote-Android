@@ -202,6 +202,9 @@ html.ln-mobile, html.ln-mobile body, html.ln-mobile #root {
 .ln-mobile-sheet > label, .ln-mobile-sheet form > label { max-width: 100%; }
 .ln-mobile-panel { padding: 1rem; border: 1px solid var(--ln-mobile-border); border-radius: 0.875rem; background: var(--ln-mobile-surface); }
 .ln-mobile-panel-heading { flex-wrap: wrap; }
+
+.ln-mobile-priority-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.375rem; }
+.ln-mobile-priority-row input[type='color'] { width: 3rem; min-height: 2.75rem; padding: 0.25rem; }
 .ln-mobile-panel-heading button { flex: none; }
 .ln-mobile-panel > .ln-mobile-danger { margin-top: 0.5rem; }
 .ln-mobile-list-manager .ln-mobile-panel, .ln-mobile-list-form { display: grid; gap: 0.875rem; }
