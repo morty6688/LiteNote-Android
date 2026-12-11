@@ -186,7 +186,14 @@ private fun readPriorityColors(path: String): Map<String, Int> = openWidgetDatab
 }
 
 internal fun readWidgetLists(path: String): List<WidgetList> = openWidgetDatabase(path).use { db ->
-    db.rawQuery("SELECT id, name FROM lists WHERE deleted = 0 ORDER BY id != 'default', rowid", null).use { cursor ->
+    db.rawQuery(
+        """
+        SELECT l.id, l.name FROM lists AS l
+        LEFT JOIN list_visibility AS v ON v.list_id = l.id
+        WHERE l.deleted = 0 AND COALESCE(v.hidden, 0) = 0
+        ORDER BY l.id != 'default', l.rowid
+        """.trimIndent(), null,
+    ).use { cursor ->
         buildList {
             while (cursor.moveToNext()) add(WidgetList(cursor.getString(0), cursor.getString(1)))
         }
@@ -204,7 +211,9 @@ private fun readTasks(path: String, selectedLists: Set<String>?): WidgetTasks {
                        l.name AS list_name, t.color_id, t.pinned, t.due_date, t.sort_order, t.update_time
                 FROM todos AS t
                 JOIN lists AS l ON l.id = t.list_id
-                WHERE t.completed = 0 AND l.deleted = 0 AND trim(t.text, char(9, 10, 13, 32, 12288)) <> ''
+                LEFT JOIN list_visibility AS v ON v.list_id = l.id
+                WHERE t.completed = 0 AND l.deleted = 0 AND COALESCE(v.hidden, 0) = 0
+                  AND trim(t.text, char(9, 10, 13, 32, 12288)) <> ''
                   AND (? = '' OR instr(?, '|' || t.list_id || '|') > 0)
             )
             SELECT text, list_name, color_id, pinned, due_date, (SELECT COUNT(*) FROM active)

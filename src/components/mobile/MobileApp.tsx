@@ -5,19 +5,18 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Icon } from "@/components/Icon";
-import { RecurrencePicker } from "@/components/widget/RecurrencePicker";
-import { db, flushTodoWrites, insertTodo, updateTodo } from "@/lib/db";
+import { db, flushTodoWrites } from "@/lib/db";
 import { currentListId, DEFAULT_LIST_ID, LISTS_EVENT, selectMobileList, type TodoListInfo } from "@/lib/lists";
-import { MOBILE_PRIORITY_NAMES, TODO_COLOR_CSS_VAR } from "@/lib/todoImportanceColors";
+import { TODO_COLOR_CSS_VAR } from "@/lib/todoImportanceColors";
 import { prioritySortGroup, sortTodos } from "@/lib/todoSort";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useTodoStore } from "@/stores/todoStore";
-import { TODO_COLOR_IDS, type RecurrenceType, type TodoItem } from "@/types/todo";
+import type { TodoItem } from "@/types/todo";
 import { MobileSettings, useMobileSync } from "./MobileSync";
 import { PullToSync } from "./PullToSync";
+import { TaskEditor } from "./TaskEditor";
 import "./mobile.css";
 
-const recurrenceNames = { none: "不重复", daily: "每天", weekly: "每周", monthly: "每月" };
 type MobileList = TodoListInfo & { hidden: 0 | 1 };
 
 const keepDragVertical: Modifier = ({ transform }) => ({ ...transform, x: 0 });
@@ -29,12 +28,6 @@ const closestTaskInGroup: CollisionDetection = (args) => closestCenter({
 
 function listName(list?: TodoListInfo): string {
   return list?.name || "默认清单";
-}
-
-function dateInput(timestamp: number): string {
-  if (!timestamp) return "";
-  const date = new Date(timestamp);
-  return new Date(timestamp - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 function ListPicker({ anchorRef, lists, active, onSelect, onCreate, onClose }: {
@@ -324,54 +317,6 @@ function TaskRow({ item, group, color, complete, edit }: {
   </li>;
 }
 
-function TaskEditor({ draft, lists, active, save, move, remove, close }: {
-  draft: TodoItem; lists: TodoListInfo[]; active: string;
-  save: (task: TodoItem) => Promise<void>; move: (id: string, target: string) => Promise<void>;
-  remove: () => void; close: () => void;
-}) {
-  const [item, setItem] = useState(draft);
-  const [recurrence, setRecurrence] = useState<RecurrenceType | null>(null);
-  const [removeConfirmation, setRemoveConfirmation] = useState(false);
-  const assign = <Key extends keyof TodoItem>(key: Key, value: TodoItem[Key]) => setItem((task) => ({ ...task, [key]: value }));
-  return <section className="ln-mobile-sheet" aria-label="编辑待办">
-    <header><h2>{draft.id ? "编辑待办" : "新建待办"}</h2><button type="button" onClick={close}>返回</button></header>
-    <form onSubmit={(event) => { event.preventDefault(); void save({ ...item, text: item.text.trim() }); }}>
-      <label>待办<textarea required autoFocus={!draft.id} rows={2} value={item.text} onChange={(event) => assign("text", event.target.value)} /></label>
-      <label>备注<textarea rows={2} value={item.note} onChange={(event) => assign("note", event.target.value)} /></label>
-      <div className="ln-mobile-columns">
-        <label>优先级<select value={item.colorId} onChange={(event) => assign("colorId", event.target.value as TodoItem["colorId"])}>
-          {TODO_COLOR_IDS.map((priority) => <option value={priority} key={priority}>{MOBILE_PRIORITY_NAMES[priority]}</option>)}
-        </select></label>
-        <label>进度（%）<input type="number" min={0} max={100} value={item.progress} onChange={(event) => assign("progress", Number(event.target.value))} /></label>
-      </div>
-      <label>截止时间<input type="datetime-local" value={dateInput(item.dueDate)} onChange={(event) => assign("dueDate", event.target.value ? new Date(event.target.value).getTime() : 0)} /></label>
-      <label>循环<select value={item.recurrenceType} onChange={(event) => {
-        const type = event.target.value as RecurrenceType;
-        if (type === "none") setItem({ ...item, recurrenceType: type, recurrenceConfig: "", isRecurring: false });
-        else setRecurrence(type);
-      }}>
-        {Object.entries(recurrenceNames).map(([type, name]) => <option key={type} value={type}>{name}</option>)}
-      </select></label>
-      <label className="ln-mobile-inline"><input type="checkbox" checked={item.pinned} onChange={(event) => assign("pinned", event.target.checked)} /> 置顶</label>
-      <button className="ln-mobile-primary" type="submit" disabled={!item.text.trim()}>保存</button>
-    </form>
-    {draft.id && lists.length > 1 && <label>移动到清单<select value={active} onChange={(event) => void move(draft.id, event.target.value)}>
-      {lists.map((list) => <option key={list.id} value={list.id}>{listName(list)}</option>)}
-    </select></label>}
-    {draft.id && <div className="ln-mobile-actions">
-      {removeConfirmation && <button type="button" onClick={() => setRemoveConfirmation(false)}>取消</button>}
-      <button className="ln-mobile-danger" type="button" onClick={() => removeConfirmation ? remove() : setRemoveConfirmation(true)}>
-        {removeConfirmation ? "确认删除" : "删除待办"}
-      </button>
-    </div>}
-    {recurrence && <RecurrencePicker locale="zh-CN" open recurrenceType={recurrence}
-      onCancel={() => setRecurrence(null)} onConfirm={(type, config, dueDate) => {
-        setItem({ ...item, recurrenceType: type, recurrenceConfig: config, dueDate, isRecurring: true });
-        setRecurrence(null);
-      }} />}
-  </section>;
-}
-
 function newTask(): TodoItem {
   return { id: "", text: "", colorId: "none", pinned: false, completed: false, completedTime: 0,
     sortOrder: 0, createTime: 0, updateTime: 0, dueDate: 0, reminded: false,
@@ -385,7 +330,7 @@ export function MobileApp() {
   const [lists, setLists] = useState<MobileList[]>([]);
   const [active, setActive] = useState(DEFAULT_LIST_ID);
   const [mode, setMode] = useState<"tasks" | "lists" | "pick-list" | "settings">("tasks");
-  const [draft, setDraft] = useState<TodoItem | null>(null);
+  const [draft, setDraft] = useState<{ item: TodoItem; listId: string } | null>(null);
   const [completed, setCompleted] = useState(false);
   const [error, setError] = useState("");
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -423,6 +368,7 @@ export function MobileApp() {
     await Promise.all([refresh(), useSettingsStore.getState().reloadFromDb()]);
   }, [refresh]);
   const sync = useMobileSync(refreshAfterSync);
+  const { afterChange } = sync;
   useEffect(() => {
     document.documentElement.classList.add("ln-mobile");
     void useSettingsStore.getState().init().catch(console.error);
@@ -436,15 +382,21 @@ export function MobileApp() {
   };
   const openEditor = (item: TodoItem) => {
     history.pushState(null, "");
-    setDraft(item);
+    setDraft({ item, listId: active });
   };
-  const closePage = () => {
+  const closePage = useCallback(() => {
     history.back();
     setDraft(null);
     setMode("tasks");
-  };
+  }, []);
+  const closeEditor = useCallback((changed: boolean) => {
+    closePage();
+    if (!changed) return;
+    void useTodoStore.getState().reloadFromDb().catch((failure) => setError(String(failure)));
+    afterChange();
+  }, [afterChange, closePage]);
   useEffect(() => {
-    const back = () => { setDraft(null); setMode("tasks"); };
+    const back = () => setMode("tasks");
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   }, []);
@@ -481,31 +433,15 @@ export function MobileApp() {
     closePage();
   };
 
-  const storeTask = async (item: TodoItem) => {
-    if (!item.text || (item.id && !todo.todos.some((existing) => existing.id === item.id))) return;
-    await action(async () => {
-      if (item.id) {
-        const current = todo.todos.find((existing) => existing.id === item.id)!;
-        const { text, note, colorId, pinned, progress, dueDate, recurrenceType, recurrenceConfig, isRecurring } = item;
-        await updateTodo({ ...current, text, note, colorId, pinned, progress, dueDate, recurrenceType, recurrenceConfig,
-          isRecurring, reminded: dueDate === current.dueDate && current.reminded }, active);
-      } else {
-        const now = Date.now();
-        await insertTodo({ ...item, id: crypto.randomUUID(), createTime: now, updateTime: now,
-          sortOrder: Math.max(0, ...todo.todos.map((row) => row.sortOrder)) + 1 }, active);
-      }
-    }, true);
-  };
-
   const visibleLists = lists.filter((list) => !list.hidden);
   const current = visibleLists.find((list) => list.id === active);
   const visible = current ? sortTodos(todo.todos.filter((item) => item.completed === completed), priority && !completed) : [];
   const dragged = visible.find((item) => item.id === draggedId);
   return <main className="ln-mobile-shell" ref={scrollRef}>
     {(error || todo.lastError) && <p className="ln-mobile-danger" role="alert">{error || todo.lastError}</p>}
-    {mode === "settings" ? <MobileSettings {...sync} close={closePage} /> : draft ? <TaskEditor key={draft.id} draft={draft} lists={lists} active={active}
-      save={storeTask} move={(todoId, target) => action(() => invoke("move_task", { todoId, source: active, target }), true)}
-      remove={() => void action(async () => { todo.deleteTodo(draft.id); await flushTodoWrites(); }, true)} close={closePage} /> : mode === "lists" ?
+    {mode === "settings" ? <MobileSettings {...sync} close={closePage} /> : draft ?
+      <TaskEditor key={draft.item.id} draft={draft.item} lists={lists} listId={draft.listId}
+        onClose={closeEditor} onBackgroundChange={afterChange} /> : mode === "lists" ?
       <ListManager key={current?.id} lists={lists} current={current}
         apply={action} setHidden={setHidden} close={closePage} /> : <>
       <header className="ln-mobile-header">

@@ -9,6 +9,7 @@ Local tasks and lists with two-way WebDAV sync to Windows. Built with Tauri 2 an
 ## Features
 
 - Tasks and lists are stored in a local SQLite database and work offline.
+- Changes are saved locally as you enter them. Returning to the task list saves any pending edits and starts a sync if WebDAV is enabled.
 - Supports priorities, pinning, due dates, recurring tasks, system notifications, notes, and progress.
 - Move tasks between lists and drag the handle on the right of an active task to reorder it. With priority sorting enabled, you can reorder tasks that share the same priority and pin status.
 
@@ -23,7 +24,7 @@ Local tasks and lists with two-way WebDAV sync to Windows. Built with Tauri 2 an
 1. Open LiteNote once. Then touch and hold an empty area of the Android home screen and add the LiteNote task widget (轻签待办, 4×2 by default).
 2. Tap the filter button in the top right of the widget. Choose all lists or select one or more lists and save. Each widget can show a different set of lists.
 
-The widget shows up to three unfinished tasks, one per line, with the task text on the left and its list on the right. Long text is truncated. Tap the task area to open LiteNote. The widget refreshes after local changes and WebDAV sync.
+The filter and task display include only visible lists. The widget shows up to three unfinished tasks, one per line, with the task text on the left and its list on the right. Long text is truncated. Tap the task area to open LiteNote. The widget refreshes after local changes and WebDAV sync.
 
 ## Sync with Windows
 

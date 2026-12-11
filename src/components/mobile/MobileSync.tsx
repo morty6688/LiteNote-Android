@@ -80,14 +80,14 @@ export function useMobileSync(refresh: () => Promise<void>) {
     };
   }, [refresh, sync, updateStatus]);
 
-  const afterChange = () => {
+  const afterChange = useCallback(() => {
     void flushTodoWrites().then(afterWidgetDataChange).catch(console.error);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       void flushTodoWrites().then(() => invoke("refresh_reminders")).catch(console.error);
       void sync();
     }, 800);
-  };
+  }, [sync]);
 
   return { status, busy, sync, afterChange };
 }

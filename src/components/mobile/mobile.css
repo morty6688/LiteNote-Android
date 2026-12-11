@@ -198,8 +198,8 @@ html.ln-mobile, html.ln-mobile body, html.ln-mobile #root {
 .ln-mobile-check-placeholder { width: 1.125rem; height: 1.125rem; border: 1px solid #767676; border-radius: 0.125rem; }
 .ln-mobile-empty { padding: 2rem 0.75rem; text-align: center; color: var(--ln-mobile-secondary); font-size: 0.875rem; }
 
-.ln-mobile-sheet, .ln-mobile-sheet form { display: grid; gap: 0.875rem; }
-.ln-mobile-sheet > label, .ln-mobile-sheet form > label { max-width: 100%; }
+.ln-mobile-sheet, .ln-mobile-sheet form, .ln-mobile-editor-fields { display: grid; gap: 0.875rem; }
+.ln-mobile-sheet > label, .ln-mobile-sheet form > label, .ln-mobile-editor-fields > label { max-width: 100%; }
 .ln-mobile-panel { padding: 1rem; border: 1px solid var(--ln-mobile-border); border-radius: 0.875rem; background: var(--ln-mobile-surface); }
 .ln-mobile-panel-heading { flex-wrap: wrap; }
 
