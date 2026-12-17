@@ -4,13 +4,15 @@
 
 Local tasks and lists with two-way WebDAV sync to Windows. Built with Tauri 2 and React.
 
-[简体中文](README.md)
+[简体中文](README.md) · [Changelog](CHANGELOG_EN.md)
 
 ## Features
 
 - Tasks and lists are stored in a local SQLite database and work offline.
+- New tasks opened from the app or widget default to the current list. Choose another visible list before typing or after autosave without leaving the editor.
 - Changes are saved locally as you enter them. Returning to the task list saves any pending edits and starts a sync if WebDAV is enabled.
 - Supports priorities, pinning, due dates, recurring tasks, system notifications, notes, and progress.
+- The task editor shows a color swatch for each priority, including custom colors from Settings.
 - Move tasks between lists and drag the handle on the right of an active task to reorder it. With priority sorting enabled, you can reorder tasks that share the same priority and pin status.
 
 ## Manage lists
@@ -22,9 +24,9 @@ Local tasks and lists with two-way WebDAV sync to Windows. Built with Tauri 2 an
 ## Home screen task widget
 
 1. Open LiteNote once. Then touch and hold an empty area of the Android home screen and add the LiteNote task widget (轻签待办, 4×2 by default).
-2. Tap the filter button in the top right of the widget. Choose all lists or select one or more lists and save. Each widget can show a different set of lists.
+2. Tap the filter button in the top right. Select up to three unfinished tasks from visible lists and save. Each widget has its own selection. Choose tasks again after upgrading from list filters.
 
-The filter and task display include only visible lists. The widget shows up to three unfinished tasks, one per line, with the task text on the left and its list on the right. Long text is truncated. Tap the task area to open LiteNote. The widget refreshes after local changes and WebDAV sync.
+Completed tasks, deleted tasks and tasks in hidden lists disappear without being replaced. Tap the header to open LiteNote, a task to edit it, or anywhere in the remaining space to create a task. This space forms a single button. Select a new task in the widget filter to display it. Local changes and WebDAV sync refresh the widget.
 
 ## Sync with Windows
 

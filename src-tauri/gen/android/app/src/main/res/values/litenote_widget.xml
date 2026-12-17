@@ -7,26 +7,38 @@
     <color name="litenote_widget_badge_fill">#DAE8FF</color>
     <color name="litenote_widget_badge_ink">#254E91</color>
     <color name="litenote_widget_overdue">#A32B35</color>
-    <color name="litenote_widget_priority_normal">#64748B</color>
-    <color name="litenote_widget_priority_attention">#D97706</color>
-    <color name="litenote_widget_priority_important">#EA580C</color>
-    <color name="litenote_widget_priority_urgent">#DC2626</color>
+    <!-- Match the Android editor's :root defaults in litenote-tokens.css in both modes. -->
+    <color name="litenote_widget_priority_normal">#CBD5E1</color>
+    <color name="litenote_widget_priority_attention">#FFCC00</color>
+    <color name="litenote_widget_priority_important">#FF9500</color>
+    <color name="litenote_widget_priority_urgent">#FF3B30</color>
 
     <string name="widget_todo_title">轻签待办</string>
     <string name="widget_todo_description">显示未完成待办、所属清单与截止时间</string>
-    <string name="widget_open_app">打开轻签开始使用</string>
-    <string name="widget_empty">暂无未完成待办</string>
+    <string name="widget_empty">＋ 新建待办</string>
     <string name="widget_count">%1$d 项待办</string>
     <string name="widget_default_list">默认清单</string>
     <string name="widget_pinned_title">↑ %1$s</string>
     <string name="widget_due_overdue">逾期 %1$s</string>
     <string name="widget_due_today">今天 %1$s</string>
     <string name="widget_due_tomorrow">明天 %1$s</string>
-    <string name="widget_configure">设置小部件显示范围</string>
-    <string name="widget_choose_lists">小部件显示哪些清单</string>
-    <string name="widget_all_lists">全部清单</string>
-    <string name="widget_save_lists">保存</string>
-    <string name="widget_lists_unavailable">暂时无法读取清单，请打开轻签后重试。</string>
+    <string name="widget_configure">选择显示的待办</string>
+    <string name="widget_choose_tasks">选择待办（最多 3 条）</string>
+    <string name="widget_task_limit">最多选择 3 条待办</string>
+    <string name="widget_no_tasks">暂无可选待办。保存后，点击小组件即可新建待办。</string>
+    <string name="widget_save_tasks">保存</string>
+    <string name="widget_tasks_unavailable">暂时无法读取待办，请打开轻签后重试。</string>
+
+    <style name="LiteNoteWidgetCreate">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:layout_marginBottom">3dp</item>
+        <item name="android:background">@drawable/litenote_widget_row_surface</item>
+        <item name="android:gravity">center</item>
+        <item name="android:text">@string/widget_empty</item>
+        <item name="android:textColor">@color/litenote_widget_secondary</item>
+        <item name="android:textSize">13sp</item>
+    </style>
 
     <style name="Theme.LiteNote.WidgetConfig" parent="Theme.lite_note">
         <item name="android:windowIsTranslucent">true</item>

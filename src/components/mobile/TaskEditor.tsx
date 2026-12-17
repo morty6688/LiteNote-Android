@@ -1,15 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "@/components/Icon";
 import { RecurrencePicker } from "@/components/widget/RecurrencePicker";
 import { db, insertTodo, removeTodo, updateTodoEdits } from "@/lib/db";
 import type { TodoListInfo } from "@/lib/lists";
-import { MOBILE_PRIORITY_NAMES } from "@/lib/todoImportanceColors";
-import { TODO_COLOR_IDS, type RecurrenceType, type TodoItem } from "@/types/todo";
+import { MOBILE_PRIORITY_NAMES, TODO_COLOR_CSS_VAR, type TodoPriorityColors } from "@/lib/todoImportanceColors";
+import { useSettingsStore } from "@/stores/settingsStore";
+import { TODO_COLOR_IDS, type RecurrenceType, type TodoColorId, type TodoItem } from "@/types/todo";
 
 const AUTOSAVE_DELAY = 350;
 const recurrenceNames = { none: "不重复", daily: "每天", weekly: "每周", monthly: "每月" };
 
-type ExitAction = { type: "move"; target: string } | { type: "delete" };
+type ExitAction = { type: "move"; target: string } | { type: "delete" } | { type: "widget" };
 
 function dateInput(timestamp: number): string {
   if (!timestamp) return "";
@@ -17,16 +19,62 @@ function dateInput(timestamp: number): string {
   return new Date(timestamp - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
+function PriorityLabel({ id, colors }: { id: TodoColorId; colors: TodoPriorityColors }) {
+  return <span className="ln-mobile-priority-label">
+    <span className="ln-mobile-priority-swatch" aria-hidden="true" style={{ backgroundColor: colors[id] ?? TODO_COLOR_CSS_VAR[id] }} />
+    {MOBILE_PRIORITY_NAMES[id]}
+  </span>;
+}
+
+function PriorityPicker({ current, colors, select, close }: {
+  current: TodoColorId;
+  colors: TodoPriorityColors;
+  select: (id: TodoColorId) => void;
+  close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    dialog.showModal();
+    dialog.querySelector<HTMLButtonElement>("[aria-current]")?.focus();
+    return () => dialog.close();
+  }, []);
+
+  return <dialog ref={ref} className="ln-mobile-priority-picker" aria-labelledby="mobile-priority-picker-title"
+    onCancel={(event) => { event.preventDefault(); close(); }}
+    onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+    <header className="ln-mobile-panel-heading">
+      <h3 id="mobile-priority-picker-title">选择优先级</h3>
+      <button type="button" onClick={close}>取消</button>
+    </header>
+    <ul className="ln-mobile-picker-options">
+      {TODO_COLOR_IDS.map((id) => <li key={id}>
+        <button type="button" aria-current={id === current ? "true" : undefined} onClick={() => select(id)}>
+          <PriorityLabel id={id} colors={colors} />
+          {id === current && <Icon name="check" className="ln-mobile-icon" />}
+        </button>
+      </li>)}
+    </ul>
+  </dialog>;
+}
+
 export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }: {
   draft: TodoItem;
   lists: TodoListInfo[];
   listId: string;
-  onClose: (changed: boolean) => void;
+  onClose: (changed: boolean, fromWidget: boolean) => void;
   onBackgroundChange: () => void;
 }) {
   const [item, setItem] = useState(draft);
+  const [selectedList, setSelectedList] = useState(listId);
+  const targetList = useRef(listId);
+  const savedList = useRef(listId);
   const [persisted, setPersisted] = useState(Boolean(draft.id));
+  const [priorityOpen, setPriorityOpen] = useState(false);
   const [recurrence, setRecurrence] = useState<RecurrenceType | null>(null);
+  const colors = useSettingsStore((settings) => settings.todoPriorityColors);
   const [removeConfirmation, setRemoveConfirmation] = useState(false);
   const [closing, setClosing] = useState(false);
   const [error, setError] = useState("");
@@ -43,9 +91,18 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
   const saveLatest = useCallback(() => {
     window.clearTimeout(timer.current);
     const snapshot = latest.current;
+    const target = targetList.current;
     const text = snapshot.text.trim();
     const write = pendingWrite.current.then(async () => {
-      if (snapshot === saved.current || !text) return;
+      if (!text) return;
+      // A list change can arrive while the first autosave is still inserting this task.
+      if (todoId.current && savedList.current !== target) {
+        await invoke("move_task", { todoId: todoId.current, source: savedList.current, target });
+        savedList.current = target;
+        changed.current = true;
+        setError("");
+      }
+      if (snapshot === saved.current) return;
       if (todoId.current) {
         const previous = saved.current;
         if (await updateTodoEdits(todoId.current, { ...snapshot, text }, { ...previous, text: previous.text.trim() })) {
@@ -53,11 +110,12 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
         }
       } else {
         const [row] = await db.select<Array<{ max_order: number }>>(
-          "SELECT MAX(0, COALESCE(MAX(sort_order), 0)) AS max_order FROM todos WHERE list_id=$1", [listId],
+          "SELECT MAX(0, COALESCE(MAX(sort_order), 0)) AS max_order FROM todos WHERE list_id=$1", [target],
         );
         const now = Date.now();
         const id = crypto.randomUUID();
-        await insertTodo({ ...snapshot, id, text, createTime: now, updateTime: now, sortOrder: row.max_order + 1 }, listId);
+        await insertTodo({ ...snapshot, id, text, createTime: now, updateTime: now, sortOrder: row.max_order + 1 }, target);
+        savedList.current = target;
         todoId.current = id;
         setPersisted(true);
         changed.current = true;
@@ -67,7 +125,7 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
     });
     pendingWrite.current = write.catch(() => {});
     return write;
-  }, [listId]);
+  }, []);
 
   const reportError = useCallback((failure: unknown) => {
     setError(failure instanceof Error ? failure.message : String(failure));
@@ -92,7 +150,7 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
     try {
       if (action?.type === "delete") {
         await pendingWrite.current;
-        await removeTodo(todoId.current, listId);
+        await removeTodo(todoId.current, savedList.current);
         changed.current = true;
       } else {
         await saveLatest();
@@ -109,7 +167,7 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
         }
       }
       closed.current = true;
-      onClose(changed.current);
+      onClose(changed.current, action?.type === "widget");
     } catch (failure) {
       reportError(failure);
       exiting.current = false;
@@ -122,12 +180,18 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
       if (closed.current) return;
       // Keep the editor's history entry until its last local write succeeds.
       history.pushState(null, "");
-      if (recurrence) setRecurrence(null);
+      if (priorityOpen) setPriorityOpen(false);
+      else if (recurrence) setRecurrence(null);
       else void finish();
     };
+    const fromWidget = () => void finish({ type: "widget" });
+    window.addEventListener("widget-open-task", fromWidget);
     window.addEventListener("popstate", back);
-    return () => window.removeEventListener("popstate", back);
-  }, [finish, recurrence]);
+    return () => {
+      window.removeEventListener("widget-open-task", fromWidget);
+      window.removeEventListener("popstate", back);
+    };
+  }, [finish, priorityOpen, recurrence]);
 
   useEffect(() => {
     const flushOnBackground = () => {
@@ -154,6 +218,14 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
     </header>
     {error && <p className="ln-mobile-danger" role="alert">{error}</p>}
     <div className="ln-mobile-editor-fields">
+      {!draft.id && <label>所属清单<select value={selectedList} disabled={closing}
+        onChange={(event) => {
+          targetList.current = event.target.value;
+          setSelectedList(event.target.value);
+          void saveLatest().catch(reportError);
+        }}>
+        {lists.map((list) => <option key={list.id} value={list.id}>{list.name || "默认清单"}</option>)}
+      </select></label>}
       <label>待办<textarea autoFocus={!draft.id} rows={2} disabled={closing} value={item.text}
         onChange={(event) => edit({ text: event.target.value })} onCompositionStart={startComposition}
         onCompositionEnd={(event) => { composing.current = false; edit({ text: event.currentTarget.value }); }} /></label>
@@ -161,9 +233,15 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
         onChange={(event) => edit({ note: event.target.value })} onCompositionStart={startComposition}
         onCompositionEnd={(event) => { composing.current = false; edit({ note: event.currentTarget.value }); }} /></label>
       <div className="ln-mobile-columns">
-        <label>优先级<select value={item.colorId} disabled={closing} onChange={(event) => edit({ colorId: event.target.value as TodoItem["colorId"] })}>
-          {TODO_COLOR_IDS.map((priority) => <option value={priority} key={priority}>{MOBILE_PRIORITY_NAMES[priority]}</option>)}
-        </select></label>
+        <div className="ln-mobile-priority-field">
+          <span aria-hidden="true">优先级</span>
+          <button type="button" className="ln-mobile-priority-trigger" disabled={closing} aria-haspopup="dialog"
+            aria-expanded={priorityOpen} aria-label={`优先级 ${MOBILE_PRIORITY_NAMES[item.colorId]}`}
+            onClick={() => setPriorityOpen(true)}>
+            <PriorityLabel id={item.colorId} colors={colors} />
+            <Icon name="chevron-down" className="ln-mobile-icon ln-mobile-chevron" />
+          </button>
+        </div>
         <label>进度（%）<input type="number" min={0} max={100} disabled={closing} value={item.progress}
           onChange={(event) => edit({ progress: Math.min(100, Math.max(0, Math.round(Number(event.target.value)))) })} /></label>
       </div>
@@ -179,7 +257,7 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
       <label className="ln-mobile-inline"><input type="checkbox" disabled={closing} checked={item.pinned}
         onChange={(event) => edit({ pinned: event.target.checked })} /> 置顶</label>
     </div>
-    {persisted && lists.length > 1 && <label>移动到清单<select value={listId} disabled={closing}
+    {draft.id && lists.length > 1 && <label>移动到清单<select value={listId} disabled={closing}
       onChange={(event) => void finish({ type: "move", target: event.target.value })}>
       {lists.map((list) => <option key={list.id} value={list.id}>{list.name || "默认清单"}</option>)}
     </select></label>}
@@ -190,6 +268,10 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
         {removeConfirmation ? "确认删除" : "删除待办"}
       </button>
     </div>}
+    {priorityOpen && <PriorityPicker current={item.colorId} colors={colors} close={() => setPriorityOpen(false)} select={(colorId) => {
+      if (colorId !== item.colorId) edit({ colorId });
+      setPriorityOpen(false);
+    }} />}
     {recurrence && <RecurrencePicker locale="zh-CN" open recurrenceType={recurrence}
       onCancel={() => setRecurrence(null)} onConfirm={(type, config, dueDate) => {
         edit({ recurrenceType: type, recurrenceConfig: config, dueDate, isRecurring: true });

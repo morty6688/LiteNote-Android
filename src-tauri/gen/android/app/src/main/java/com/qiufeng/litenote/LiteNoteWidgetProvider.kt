@@ -7,8 +7,14 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -21,12 +27,14 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 import org.json.JSONObject
 
-private const val MAX_WIDGET_TASKS = 3
+internal const val MAX_WIDGET_TASKS = 3
 internal val widgetIo = Executors.newSingleThreadExecutor()
 
-private data class WidgetTask(
+internal data class WidgetTask(
+    val id: String,
     val text: String,
     val listName: String,
     val priority: String,
@@ -34,7 +42,21 @@ private data class WidgetTask(
     val dueDate: Long,
 )
 
-private data class WidgetTasks(val total: Int, val tasks: List<WidgetTask>)
+private val widgetHandler = Handler(Looper.getMainLooper())
+private var refreshPending = false
+
+// Coalesce saves and onStop without relying on a background WebView timer.
+internal fun requestWidgetRefresh(context: Context) {
+    val app = context.applicationContext
+    widgetHandler.post {
+        if (refreshPending) return@post
+        refreshPending = true
+        widgetHandler.postDelayed({
+            refreshPending = false
+            refreshTodoWidgets(app)
+        }, 120L)
+    }
+}
 
 internal fun refreshTodoWidgets(context: Context, widgetIds: IntArray? = null) {
     val manager = AppWidgetManager.getInstance(context) ?: return
@@ -55,15 +77,17 @@ class LiteNoteWidgetProvider : AppWidgetProvider() {
             try {
                 val path = liteNoteDatabasePath(app)
                 val priorityColors = path?.let(::readPriorityColors).orEmpty()
-                val snapshots = mutableMapOf<Set<String>?, WidgetTasks>()
+                val snapshots = mutableMapOf<Set<String>, List<WidgetTask>>()
                 val openApp = Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 val launch = PendingIntent.getActivity(app, 0, openApp, PendingIntent.FLAG_IMMUTABLE)
+                val create = PendingIntent.getActivity(app, 0, Intent(openApp).setAction(NEW_WIDGET_TASK),
+                    PendingIntent.FLAG_IMMUTABLE)
                 val dates = WidgetDates()
                 for (id in ids) {
-                    val selected = WidgetListSettings.get(app, id)
-                    val snapshot = path?.let { snapshots.getOrPut(selected) { readTasks(it, selected) } }
-                    val views = buildWidget(app, snapshot, dates, priorityColors)
-                    views.setOnClickPendingIntent(R.id.widget_root, launch)
+                    val selected = WidgetTaskSettings.get(app, id)
+                    val tasks = path?.let { snapshots.getOrPut(selected) { readWidgetTasks(it, selected) } }.orEmpty()
+                    val views = buildWidget(app, tasks, dates, priorityColors, create)
+                    views.setOnClickPendingIntent(R.id.widget_header, launch)
                     val configure = Intent(app, LiteNoteWidgetConfigActivity::class.java)
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                     views.setOnClickPendingIntent(R.id.widget_configure,
@@ -79,7 +103,7 @@ class LiteNoteWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {
-        WidgetListSettings.remove(context, ids)
+        WidgetTaskSettings.remove(context, ids)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -89,54 +113,67 @@ class LiteNoteWidgetProvider : AppWidgetProvider() {
     }
 }
 
+// Give each RemoteViews row its own pixels. Some launchers reuse the last drawable tint across rows.
+private fun priorityDot(context: Context, color: Int): Bitmap {
+    val size = (7 * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val radius = size / 2f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    Canvas(bitmap).drawCircle(radius, radius, radius, paint)
+    return bitmap
+}
+
 private fun buildWidget(
     context: Context,
-    snapshot: WidgetTasks?,
+    tasks: List<WidgetTask>,
     dates: WidgetDates,
     priorityColors: Map<String, Int>,
+    create: PendingIntent,
 ): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.litenote_widget)
-    val tasks = snapshot?.tasks.orEmpty()
-    views.setViewVisibility(R.id.widget_count, if (snapshot == null) View.GONE else View.VISIBLE)
-    views.setTextViewText(R.id.widget_count, context.getString(R.string.widget_count, snapshot?.total ?: 0))
-    views.setViewVisibility(R.id.widget_empty, if (tasks.isEmpty()) View.VISIBLE else View.GONE)
-    views.setTextViewText(R.id.widget_empty, context.getString(
-        if (snapshot == null) R.string.widget_open_app else R.string.widget_empty,
-    ))
-    views.setViewVisibility(R.id.widget_tasks, if (tasks.isEmpty()) View.GONE else View.VISIBLE)
+    views.setViewVisibility(R.id.widget_count, if (tasks.isEmpty()) View.GONE else View.VISIBLE)
+    views.setTextViewText(R.id.widget_count, context.getString(R.string.widget_count, tasks.size))
     views.removeAllViews(R.id.widget_tasks)
-    if (tasks.isEmpty()) return views
-
-    repeat(MAX_WIDGET_TASKS) { index ->
+    for (task in tasks) {
         val row = RemoteViews(context.packageName, R.layout.litenote_widget_row)
-        val task = tasks.getOrNull(index)
-        if (task == null) {
-            row.setViewVisibility(R.id.widget_row, View.INVISIBLE)
-        } else {
-            val title = if (task.pinned) context.getString(R.string.widget_pinned_title, task.text) else task.text
-            val due = dates.label(context, task.dueDate)
-            val text: CharSequence = if (due == null) title else {
-                SpannableString("$title  $due").apply {
-                    val offset = title.length + 2
-                    val color = if (task.dueDate < dates.now) R.color.litenote_widget_overdue
-                        else R.color.litenote_widget_secondary
-                    setSpan(ForegroundColorSpan(context.getColor(color)), offset, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(RelativeSizeSpan(0.8f), offset, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-            }
-            row.setTextViewText(R.id.widget_task_text, text)
-            row.setTextViewText(R.id.widget_task_list,
-                task.listName.ifBlank { context.getString(R.string.widget_default_list) })
-            val priority = when (task.priority) {
-                "urgent" -> R.color.litenote_widget_priority_urgent
-                "important" -> R.color.litenote_widget_priority_important
-                "attention" -> R.color.litenote_widget_priority_attention
-                else -> R.color.litenote_widget_priority_normal
-            }
-            val color = priorityColors[task.priority] ?: context.getColor(priority)
-            row.setInt(R.id.widget_task_priority, "setColorFilter", color)
+        // Intent extras alone do not distinguish PendingIntents across rows and widgets.
+        val edit = Intent(context, MainActivity::class.java).apply {
+            action = EDIT_WIDGET_TASK
+            data = Uri.Builder().scheme("litenote").authority("task").appendPath(task.id).build()
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
+        row.setOnClickPendingIntent(R.id.widget_row,
+            PendingIntent.getActivity(context, 0, edit, PendingIntent.FLAG_IMMUTABLE))
+        val title = if (task.pinned) context.getString(R.string.widget_pinned_title, task.text) else task.text
+        val due = dates.label(context, task.dueDate)
+        val text: CharSequence = if (due == null) title else {
+            SpannableString("$title  $due").apply {
+                val offset = title.length + 2
+                val color = if (task.dueDate < dates.now) R.color.litenote_widget_overdue
+                    else R.color.litenote_widget_secondary
+                setSpan(ForegroundColorSpan(context.getColor(color)), offset, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(RelativeSizeSpan(0.8f), offset, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        row.setTextViewText(R.id.widget_task_text, text)
+        row.setTextViewText(R.id.widget_task_list,
+            task.listName.ifBlank { context.getString(R.string.widget_default_list) })
+        val priority = when (task.priority) {
+            "urgent" -> R.color.litenote_widget_priority_urgent
+            "important" -> R.color.litenote_widget_priority_important
+            "attention" -> R.color.litenote_widget_priority_attention
+            else -> R.color.litenote_widget_priority_normal
+        }
+        val color = priorityColors[task.priority] ?: context.getColor(priority)
+        row.setImageViewBitmap(R.id.widget_task_priority, priorityDot(context, color))
         views.addView(R.id.widget_tasks, row)
+    }
+    if (tasks.size < MAX_WIDGET_TASKS) {
+        // With no tasks the only child fills the container regardless of weight.
+        val layout = if (tasks.size == 1) R.layout.litenote_widget_create_tall else R.layout.litenote_widget_create
+        val createArea = RemoteViews(context.packageName, layout)
+        createArea.setOnClickPendingIntent(R.id.widget_empty, create)
+        views.addView(R.id.widget_tasks, createArea)
     }
     return views
 }
@@ -165,8 +202,6 @@ private class WidgetDates {
     }
 }
 
-internal data class WidgetList(val id: String, val name: String)
-
 private fun openWidgetDatabase(path: String): SQLiteDatabase = SQLiteDatabase.openDatabase(
     path, null, SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS,
 )
@@ -185,24 +220,10 @@ private fun readPriorityColors(path: String): Map<String, Int> = openWidgetDatab
     }
 }
 
-internal fun readWidgetLists(path: String): List<WidgetList> = openWidgetDatabase(path).use { db ->
-    db.rawQuery(
-        """
-        SELECT l.id, l.name FROM lists AS l
-        LEFT JOIN list_visibility AS v ON v.list_id = l.id
-        WHERE l.deleted = 0 AND COALESCE(v.hidden, 0) = 0
-        ORDER BY l.id != 'default', l.rowid
-        """.trimIndent(), null,
-    ).use { cursor ->
-        buildList {
-            while (cursor.moveToNext()) add(WidgetList(cursor.getString(0), cursor.getString(1)))
-        }
-    }
-}
-
-private fun readTasks(path: String, selectedLists: Set<String>?): WidgetTasks {
-    // List IDs are hexadecimal strings or the literal default. Bind the set as one parameter.
-    val filter = selectedLists?.joinToString("|", "|", "|").orEmpty()
+// Only the picker passes null. An empty selection is a shortcut to the editor.
+internal fun readWidgetTasks(path: String, selected: Set<String>? = null): List<WidgetTask> {
+    if (selected != null && selected.isEmpty()) return emptyList()
+    val filter = selected?.joinToString(prefix = "AND t.id IN (", postfix = ")") { "?" }.orEmpty()
     return openWidgetDatabase(path).use { db ->
         db.rawQuery(
             """
@@ -214,9 +235,9 @@ private fun readTasks(path: String, selectedLists: Set<String>?): WidgetTasks {
                 LEFT JOIN list_visibility AS v ON v.list_id = l.id
                 WHERE t.completed = 0 AND l.deleted = 0 AND COALESCE(v.hidden, 0) = 0
                   AND trim(t.text, char(9, 10, 13, 32, 12288)) <> ''
-                  AND (? = '' OR instr(?, '|' || t.list_id || '|') > 0)
+                  $filter
             )
-            SELECT text, list_name, color_id, pinned, due_date, (SELECT COUNT(*) FROM active)
+            SELECT text, list_name, color_id, pinned, due_date, id
             FROM active
             ORDER BY pinned DESC,
                      CASE WHEN (SELECT value FROM settings WHERE key = 'autoSortByPriority') = 'true'
@@ -224,18 +245,14 @@ private fun readTasks(path: String, selectedLists: Set<String>?): WidgetTasks {
                                              WHEN 'attention' THEN 1 ELSE 0 END
                           ELSE 0 END DESC,
                      sort_order, update_time DESC, id
-            LIMIT ?
-            """.trimIndent(), arrayOf(filter, filter, MAX_WIDGET_TASKS.toString()),
+            """.trimIndent(), selected?.toTypedArray(),
         ).use { cursor ->
-            var total = 0
-            val tasks = buildList {
+            buildList {
                 while (cursor.moveToNext()) {
-                    add(WidgetTask(cursor.getString(0), cursor.getString(1), cursor.getString(2),
+                    add(WidgetTask(cursor.getString(5), cursor.getString(0), cursor.getString(1), cursor.getString(2),
                         cursor.getInt(3) != 0, cursor.getLong(4)))
-                    total = cursor.getInt(5)
                 }
             }
-            WidgetTasks(total, tasks)
         }
     }
 }

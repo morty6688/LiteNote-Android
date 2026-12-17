@@ -1,7 +1,8 @@
+import { invoke } from "@tauri-apps/api/core";
 import Database from "@tauri-apps/plugin-sql";
 import type { TodoItem } from "@/types/todo";
 import type { LocaleMode } from "@/i18n";
-import { currentListId, DEFAULT_LIST_ID } from "@/lib/lists";
+import { currentListId, DEFAULT_LIST_ID, isAndroid } from "@/lib/lists";
 import { parsePriorityColors, type TodoPriorityColors } from "@/lib/todoImportanceColors";
 
 const DB_NAME = "sqlite:litenote.db";
@@ -11,10 +12,14 @@ export const db = Database.get(DB_NAME);
 
 let pendingTodoWrite: Promise<unknown> = Promise.resolve();
 
+export function refreshTodoWidgets(): void {
+  if (isAndroid) void invoke("refresh_todo_widgets").catch(console.error);
+}
+
 function writeTodo(operation: () => Promise<unknown>): Promise<void> {
-  const write = pendingTodoWrite.then(operation);
+  const write = pendingTodoWrite.then(operation).then(refreshTodoWidgets);
   pendingTodoWrite = write.catch(() => {});
-  return write.then(() => {});
+  return write;
 }
 
 export function flushTodoWrites(): Promise<unknown> {
@@ -85,32 +90,27 @@ export interface AppSettings {
 
 // ──────────────── Todo CRUD ────────────────
 
-export async function loadTodos(listId = currentListId()): Promise<TodoItem[]> {
-  await flushTodoWrites();
-  const rows = await db.select<
-    Array<{
-      id: string;
-      text: string;
-      color_id: string;
-      pinned: number;
-      completed: number;
-      completed_time: number;
-      sort_order: number;
-      create_time: number;
-      update_time: number;
-      due_date: number;
-      reminded: number;
-      is_recurring: number;
-      recurrence_type: string;
-      recurrence_config: string;
-      note: string;
-      progress: number;
-    }>
-  >(
-    "SELECT * FROM todos WHERE list_id=$1 ORDER BY sort_order ASC, update_time DESC, id ASC",
-    [listId],
-  );
-  return rows.map((r) => ({
+type TodoRow = {
+  id: string;
+  text: string;
+  color_id: string;
+  pinned: number;
+  completed: number;
+  completed_time: number;
+  sort_order: number;
+  create_time: number;
+  update_time: number;
+  due_date: number;
+  reminded: number;
+  is_recurring: number;
+  recurrence_type: string;
+  recurrence_config: string;
+  note: string;
+  progress: number;
+};
+
+function toTodo(r: TodoRow): TodoItem {
+  return {
     id: r.id,
     text: r.text,
     colorId: r.color_id as TodoItem["colorId"],
@@ -127,7 +127,26 @@ export async function loadTodos(listId = currentListId()): Promise<TodoItem[]> {
     recurrenceConfig: r.recurrence_config ?? "",
     note: r.note ?? "",
     progress: r.progress ?? 0,
-  }));
+  };
+}
+
+export async function loadWidgetTodo(id: string) {
+  await flushTodoWrites();
+  const [row] = await db.select<Array<TodoRow & { list_id: string }>>(
+    `SELECT t.* FROM todos t JOIN lists l ON t.list_id=l.id
+     LEFT JOIN list_visibility v ON v.list_id=l.id
+     WHERE t.id=$1 AND t.completed=0 AND l.deleted=0 AND COALESCE(v.hidden,0)=0`, [id],
+  );
+  return row ? { item: toTodo(row), listId: row.list_id } : null;
+}
+
+export async function loadTodos(listId = currentListId()): Promise<TodoItem[]> {
+  await flushTodoWrites();
+  const rows = await db.select<TodoRow[]>(
+    "SELECT * FROM todos WHERE list_id=$1 ORDER BY sort_order ASC, update_time DESC, id ASC",
+    [listId],
+  );
+  return rows.map(toTodo);
 }
 
 export function insertTodo(item: TodoItem, listId = currentListId()): Promise<void> {
@@ -284,4 +303,5 @@ export async function saveSetting<K extends keyof AppSettings>(
     `INSERT INTO settings (key,value) VALUES ($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
     [storageKey, typeof value === "string" ? value : JSON.stringify(value)],
   );
+  if (key === "autoSortByPriority") refreshTodoWidgets();
 }

@@ -56,6 +56,13 @@ pub(crate) fn refresh_reminders(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub(crate) fn take_widget_task(app: AppHandle) -> Result<Option<String>, String> {
+    mobile(&app).run_mobile_plugin::<Value>("takeWidgetTask", ())
+        .map(|value| value["taskId"].as_str().map(str::to_owned))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub(crate) fn refresh_todo_widgets(app: AppHandle) -> Result<(), String> {
     mobile(&app).run_mobile_plugin::<Value>("refreshWidgets", ())
         .map(|_| ()).map_err(|error| error.to_string())

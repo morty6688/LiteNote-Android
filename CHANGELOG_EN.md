@@ -1,0 +1,27 @@
+# Android changelog
+
+[README](README_EN.md) · [简体中文](CHANGELOG.md)
+
+## [v1.6.3](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.3)
+
+- New tasks opened from the app or widget default to the current list. Choose another visible list before typing or after autosave without leaving the editor.
+- Choose up to three individual tasks per widget instead of filtering by list. Select tasks again after upgrading. Newly created tasks are not added automatically. Tap the header to open the app, a task row to edit it, or the single area below the tasks to create one.
+- Fix widget rows sharing the same priority color and match the task editor's colors in light and dark mode.
+- Refresh the home screen widget after saving tasks or the priority sort setting and when the app goes into the background. Nearby refresh requests are combined.
+- The task editor displays a swatch for the selected priority and for every choice, using default or custom colors from Settings.
+
+## [v1.6.2](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.2)
+
+- Task edits save locally as you type. Returning to the list saves pending edits and starts a sync if WebDAV is enabled.
+- The home screen widget excludes hidden lists from its filter and task display.
+
+## [v1.6.1](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.1)
+
+- Customize colors for all four task priorities. WebDAV syncs these colors, and the home screen widget uses them.
+- Version tags trigger GitHub Actions to build, sign, and publish an arm64 APK.
+
+## [v1.6.0](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.0)
+
+- Manage tasks and lists on Android and sync them with Windows over WebDAV.
+- Pull down on the task list to sync. Android also schedules periodic sync in the background.
+- Use the home screen widget to show tasks from selected lists.

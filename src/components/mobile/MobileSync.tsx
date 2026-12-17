@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { flushTodoWrites } from "@/lib/db";
+import { flushTodoWrites, refreshTodoWidgets } from "@/lib/db";
 import { MOBILE_PRIORITY_NAMES } from "@/lib/todoImportanceColors";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { TODO_COLOR_IDS, type TodoColorId } from "@/types/todo";
 import { webdavGetConfig, webdavSetConfig, webdavStatus, webdavSyncNow, webdavTest, type WebdavStatus } from "@/lib/webdav";
-
-function afterWidgetDataChange() {
-  void invoke("refresh_todo_widgets").catch(console.error);
-}
 
 const initialStatus: WebdavStatus = { enabled: false, lastSync: 0, lastError: "" };
 
@@ -42,7 +38,7 @@ export function useMobileSync(refresh: () => Promise<void>) {
         if (!(await updateStatus()).enabled) return;
         setBusy(true);
         await flushTodoWrites();
-        await webdavSyncNow().finally(afterWidgetDataChange);
+        await webdavSyncNow().finally(refreshTodoWidgets);
         await refresh();
         await updateStatus();
       } while (pending.current);
@@ -81,7 +77,8 @@ export function useMobileSync(refresh: () => Promise<void>) {
   }, [refresh, sync, updateStatus]);
 
   const afterChange = useCallback(() => {
-    void flushTodoWrites().then(afterWidgetDataChange).catch(console.error);
+    // List operations and moves use native commands outside the todo write queue.
+    void flushTodoWrites().then(refreshTodoWidgets).catch(console.error);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       void flushTodoWrites().then(() => invoke("refresh_reminders")).catch(console.error);
@@ -138,7 +135,7 @@ function MobilePrioritySettings({ sync }: { sync: () => Promise<void> }) {
     try {
       await invoke("set_todo_priority_colors", { colors: { [id]: color } });
       await useSettingsStore.getState().reloadFromDb();
-      afterWidgetDataChange();
+      refreshTodoWidgets();
       void sync();
     } catch (failure) {
       setError(String(failure));

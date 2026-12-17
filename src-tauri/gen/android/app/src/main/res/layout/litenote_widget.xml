@@ -11,6 +11,7 @@
     android:paddingBottom="8dp">
 
     <LinearLayout
+        android:id="@+id/widget_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginBottom="6dp"
@@ -63,24 +64,11 @@
 
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/widget_empty"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="@drawable/litenote_widget_row_surface"
-        android:gravity="center"
-        android:padding="8dp"
-        android:text="@string/widget_open_app"
-        android:textColor="@color/litenote_widget_secondary"
-        android:textSize="13sp" />
-
     <LinearLayout
         android:id="@+id/widget_tasks"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:orientation="vertical"
-        android:visibility="gone" />
+        android:orientation="vertical" />
 
 </LinearLayout>

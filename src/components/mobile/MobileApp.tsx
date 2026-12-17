@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Icon } from "@/components/Icon";
-import { db, flushTodoWrites } from "@/lib/db";
+import { db, flushTodoWrites, loadWidgetTodo, refreshTodoWidgets } from "@/lib/db";
 import { currentListId, DEFAULT_LIST_ID, LISTS_EVENT, selectMobileList, type TodoListInfo } from "@/lib/lists";
 import { TODO_COLOR_CSS_VAR } from "@/lib/todoImportanceColors";
 import { prioritySortGroup, sortTodos } from "@/lib/todoSort";
@@ -330,7 +330,9 @@ export function MobileApp() {
   const [lists, setLists] = useState<MobileList[]>([]);
   const [active, setActive] = useState(DEFAULT_LIST_ID);
   const [mode, setMode] = useState<"tasks" | "lists" | "pick-list" | "settings">("tasks");
-  const [draft, setDraft] = useState<{ item: TodoItem; listId: string } | null>(null);
+  const [widgetRequest, setWidgetRequest] = useState<string | null>(null);
+  const nextDraft = useRef<{ item: TodoItem; listId: string } | null>(null);
+  const [draft, setDraft] = useState<{ generation?: number; item: TodoItem; listId: string } | null>(null);
   const [completed, setCompleted] = useState(false);
   const [error, setError] = useState("");
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -389,8 +391,12 @@ export function MobileApp() {
     setDraft(null);
     setMode("tasks");
   }, []);
-  const closeEditor = useCallback((changed: boolean) => {
-    closePage();
+  const closeEditor = useCallback((changed: boolean, fromWidget: boolean) => {
+    const next = nextDraft.current;
+    nextDraft.current = null;
+    if (fromWidget && next) {
+      setDraft((previous) => ({ ...next, generation: (previous?.generation ?? 0) + 1 }));
+    } else closePage();
     if (!changed) return;
     void useTodoStore.getState().reloadFromDb().catch((failure) => setError(String(failure)));
     afterChange();
@@ -435,12 +441,60 @@ export function MobileApp() {
 
   const visibleLists = lists.filter((list) => !list.hidden);
   const current = visibleLists.find((list) => list.id === active);
+  useEffect(() => {
+    const checkWidget = () => {
+      if (document.visibilityState !== "visible") return;
+      void invoke<string | null>("take_widget_task").then((pending) => {
+        if (pending !== null) setWidgetRequest(pending);
+      }).catch(console.error);
+    };
+    checkWidget();
+    document.addEventListener("visibilitychange", checkWidget);
+    window.addEventListener("focus", checkWidget);
+    return () => {
+      document.removeEventListener("visibilitychange", checkWidget);
+      window.removeEventListener("focus", checkWidget);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (widgetRequest === null || !current) return;
+    let cancelled = false;
+    const open = async () => {
+      // Empty ID means create. Resolve existing tasks from their own list, even on cold start.
+      const next = widgetRequest ? await loadWidgetTodo(widgetRequest) : { item: newTask(), listId: current.id };
+      if (cancelled) return;
+      setWidgetRequest(null);
+      if (!next) {
+        refreshTodoWidgets();
+        setError("该待办已不可用");
+        return;
+      }
+      setError("");
+      setCompleted(false);
+      if (draft) {
+        nextDraft.current = next;
+        window.dispatchEvent(new Event("widget-open-task"));
+      } else {
+        if (mode === "tasks") history.pushState(null, "");
+        setMode("tasks");
+        setDraft(next);
+      }
+    };
+    void open().catch((failure) => {
+      if (cancelled) return;
+      setWidgetRequest(null);
+      setError(String(failure));
+    });
+    return () => { cancelled = true; };
+  }, [widgetRequest, current, draft, mode]);
+
   const visible = current ? sortTodos(todo.todos.filter((item) => item.completed === completed), priority && !completed) : [];
   const dragged = visible.find((item) => item.id === draggedId);
   return <main className="ln-mobile-shell" ref={scrollRef}>
     {(error || todo.lastError) && <p className="ln-mobile-danger" role="alert">{error || todo.lastError}</p>}
     {mode === "settings" ? <MobileSettings {...sync} close={closePage} /> : draft ?
-      <TaskEditor key={draft.item.id} draft={draft.item} lists={lists} listId={draft.listId}
+      <TaskEditor key={`${draft.item.id}:${draft.generation ?? 0}`} draft={draft.item} lists={draft.item.id ? lists : visibleLists} listId={draft.listId}
         onClose={closeEditor} onBackgroundChange={afterChange} /> : mode === "lists" ?
       <ListManager key={current?.id} lists={lists} current={current}
         apply={action} setHidden={setHidden} close={closePage} /> : <>

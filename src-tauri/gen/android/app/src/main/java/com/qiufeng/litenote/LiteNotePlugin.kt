@@ -177,8 +177,13 @@ class LiteNotePlugin(private val host: Activity) : Plugin(host) {
     }
 
     @Command
+    fun takeWidgetTask(invoke: Invoke) = respond(invoke) {
+        JSObject().apply { put("taskId", (host as MainActivity).takeWidgetRequest() ?: JSONObject.NULL) }
+    }
+
+    @Command
     fun refreshWidgets(invoke: Invoke) = respond(invoke) {
-        refreshTodoWidgets(host)
+        requestWidgetRefresh(host)
         JSObject()
     }
 

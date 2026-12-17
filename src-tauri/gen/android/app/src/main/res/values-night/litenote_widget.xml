@@ -7,8 +7,4 @@
     <color name="litenote_widget_badge_fill">#334D74</color>
     <color name="litenote_widget_badge_ink">#E0ECFF</color>
     <color name="litenote_widget_overdue">#FFAAA8</color>
-    <color name="litenote_widget_priority_normal">#A3B2C8</color>
-    <color name="litenote_widget_priority_attention">#F7BD5D</color>
-    <color name="litenote_widget_priority_important">#FF9B6C</color>
-    <color name="litenote_widget_priority_urgent">#FF8186</color>
 </resources>
