@@ -32,22 +32,21 @@ export function useMobileSync(refresh: () => Promise<void>) {
       return;
     }
     running.current = true;
-    try {
-      do {
-        pending.current = false;
-        if (!(await updateStatus()).enabled) return;
+    do {
+      pending.current = false;
+      try {
+        if (!(await updateStatus()).enabled) break;
         setBusy(true);
         await flushTodoWrites();
         await webdavSyncNow().finally(refreshTodoWidgets);
         await refresh();
         await updateStatus();
-      } while (pending.current);
-    } catch (error) {
-      setStatus((current) => ({ ...current, lastError: String(error) }));
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
+      } catch (error) {
+        setStatus((current) => ({ ...current, lastError: String(error) }));
+      }
+    } while (pending.current);
+    running.current = false;
+    setBusy(false);
   }, [refresh, updateStatus]);
 
   useEffect(() => {
@@ -76,14 +75,16 @@ export function useMobileSync(refresh: () => Promise<void>) {
     };
   }, [refresh, sync, updateStatus]);
 
-  const afterChange = useCallback(() => {
+  const afterChange = useCallback((immediate = false) => {
     // List operations and moves use native commands outside the todo write queue.
     void flushTodoWrites().then(refreshTodoWidgets).catch(console.error);
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
+    const run = () => {
       void flushTodoWrites().then(() => invoke("refresh_reminders")).catch(console.error);
       void sync();
-    }, 800);
+    };
+    if (immediate) run();
+    else timer.current = window.setTimeout(run, 800);
   }, [sync]);
 
   return { status, busy, sync, afterChange };

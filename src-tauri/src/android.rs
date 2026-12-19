@@ -127,6 +127,40 @@ pub(crate) fn move_task(app: AppHandle, todo_id: String, source: String, target:
     Ok(())
 }
 
+#[tauri::command]
+pub(crate) fn complete_occurrence(
+    app: AppHandle, todo_id: String, list_id: String, due: i64, next_due: i64,
+    recurrence: String, config: String,
+) -> Result<(), String> {
+    if next_due <= due {
+        return Err("请检查循环设置和截止时间。".into());
+    }
+    let mut conn = lists::db(&app)?;
+    let tx = conn.transaction().map_err(lists::db_error)?;
+    let now = now_ms();
+    // Record and advance the same occurrence atomically, even for a widget in another list.
+    let inserted = tx.execute(
+        "INSERT INTO todos (id,text,color_id,pinned,completed,completed_time,sort_order,
+           create_time,update_time,due_date,reminded,is_recurring,recurrence_type,recurrence_config,note,progress,list_id)
+         SELECT lower(hex(randomblob(16))),text,color_id,0,1,?1,
+           (SELECT COALESCE(MAX(sort_order),0)+1 FROM todos WHERE list_id=?2),
+           create_time,?1,due_date,1,0,'none','',note,progress,list_id
+         FROM todos WHERE list_id=?2 AND id=?3 AND completed=0 AND is_recurring=1
+           AND due_date=?4 AND recurrence_type=?5 AND recurrence_config=?6",
+        rusqlite::params![now, list_id, todo_id, due, recurrence, config],
+    ).map_err(lists::db_error)?;
+    if inserted == 0 {
+        return Err("循环待办已变更，请重新打开后再试。".into());
+    }
+    tx.execute(
+        "UPDATE todos SET due_date=?1,reminded=0,update_time=MAX(?2,update_time+1) WHERE id=?3",
+        rusqlite::params![next_due, now, todo_id],
+    ).map_err(lists::db_error)?;
+    tx.commit().map_err(lists::db_error)?;
+    lists::notify_todos(&app, Some(&[&list_id]));
+    Ok(())
+}
+
 fn java_string(env: &mut JNIEnv, input: &JString) -> Result<String, String> {
     env.get_string(input).map(String::from).map_err(|error| error.to_string())
 }

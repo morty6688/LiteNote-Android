@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Icon } from "@/components/Icon";
 import { RecurrencePicker } from "@/components/widget/RecurrencePicker";
 import { db, insertTodo, removeTodo, updateTodoEdits } from "@/lib/db";
+import { computeNextDueDate } from "@/lib/recurrence";
 import type { TodoListInfo } from "@/lib/lists";
 import { MOBILE_PRIORITY_NAMES, TODO_COLOR_CSS_VAR, type TodoPriorityColors } from "@/lib/todoImportanceColors";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -11,7 +12,7 @@ import { TODO_COLOR_IDS, type RecurrenceType, type TodoColorId, type TodoItem } 
 const AUTOSAVE_DELAY = 350;
 const recurrenceNames = { none: "不重复", daily: "每天", weekly: "每周", monthly: "每月" };
 
-type ExitAction = { type: "move"; target: string } | { type: "delete" } | { type: "widget" };
+type ExitAction = { type: "move"; target: string } | { type: "delete" } | { type: "widget" } | { type: "completeOccurrence" };
 
 function dateInput(timestamp: number): string {
   if (!timestamp) return "";
@@ -60,12 +61,12 @@ function PriorityPicker({ current, colors, select, close }: {
   </dialog>;
 }
 
-export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }: {
+export function TaskEditor({ draft, lists, listId, onClose, onChangeSaved }: {
   draft: TodoItem;
   lists: TodoListInfo[];
   listId: string;
   onClose: (changed: boolean, fromWidget: boolean) => void;
-  onBackgroundChange: () => void;
+  onChangeSaved: (immediate?: boolean) => void;
 }) {
   const [item, setItem] = useState(draft);
   const [selectedList, setSelectedList] = useState(listId);
@@ -82,6 +83,12 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
   const saved = useRef(draft);
   const todoId = useRef(draft.id);
   const changed = useRef(false);
+  const needsSync = useRef(false);
+  const markSaved = useCallback((completion = false) => {
+    changed.current = true;
+    needsSync.current = !completion;
+    if (completion) onChangeSaved(true);
+  }, [onChangeSaved]);
   const composing = useRef(false);
   const exiting = useRef(false);
   const closed = useRef(false);
@@ -99,14 +106,14 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
       if (todoId.current && savedList.current !== target) {
         await invoke("move_task", { todoId: todoId.current, source: savedList.current, target });
         savedList.current = target;
-        changed.current = true;
+        markSaved();
         setError("");
       }
       if (snapshot === saved.current) return;
       if (todoId.current) {
         const previous = saved.current;
         if (await updateTodoEdits(todoId.current, { ...snapshot, text }, { ...previous, text: previous.text.trim() })) {
-          changed.current = true;
+          markSaved(snapshot.completed !== previous.completed);
         }
       } else {
         const [row] = await db.select<Array<{ max_order: number }>>(
@@ -118,14 +125,14 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
         savedList.current = target;
         todoId.current = id;
         setPersisted(true);
-        changed.current = true;
+        markSaved(snapshot.completed);
       }
       saved.current = snapshot;
       setError("");
     });
     pendingWrite.current = write.catch(() => {});
     return write;
-  }, []);
+  }, [markSaved]);
 
   const reportError = useCallback((failure: unknown) => {
     setError(failure instanceof Error ? failure.message : String(failure));
@@ -137,7 +144,9 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
     latest.current = next;
     setItem(next);
     window.clearTimeout(timer.current);
-    if (!composing.current) {
+    if (patch.completed !== undefined) {
+      void saveLatest().catch(reportError);
+    } else if (!composing.current) {
       timer.current = window.setTimeout(() => void saveLatest().catch(reportError), AUTOSAVE_DELAY);
     }
   };
@@ -151,21 +160,31 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
       if (action?.type === "delete") {
         await pendingWrite.current;
         await removeTodo(todoId.current, savedList.current);
-        changed.current = true;
+        markSaved();
       } else {
         await saveLatest();
         const snapshot = latest.current;
         if (!snapshot.text.trim()) {
           const previous = saved.current;
           const hasOtherEdits = (Object.keys(snapshot) as Array<keyof TodoItem>)
-            .some((key) => key !== "text" && snapshot[key] !== previous[key]);
+            .some((key) => key !== "text" && key !== "completed" && key !== "completedTime" && snapshot[key] !== previous[key]);
           if (previous.text.trim() || hasOtherEdits) throw new Error("请输入待办内容。");
+        }
+        if (action?.type === "completeOccurrence") {
+          const nextDue = computeNextDueDate(snapshot.dueDate, snapshot.recurrenceType, snapshot.recurrenceConfig);
+          if (nextDue <= snapshot.dueDate) throw new Error("请检查循环设置和截止时间。");
+          await invoke("complete_occurrence", {
+            todoId: todoId.current, listId: savedList.current, due: snapshot.dueDate, nextDue,
+            recurrence: snapshot.recurrenceType, config: snapshot.recurrenceConfig,
+          });
+          markSaved(true);
         }
         if (action?.type === "move") {
           await invoke("move_task", { todoId: todoId.current, source: listId, target: action.target });
-          changed.current = true;
+          markSaved();
         }
       }
+      if (needsSync.current) onChangeSaved();
       closed.current = true;
       onClose(changed.current, action?.type === "widget");
     } catch (failure) {
@@ -173,7 +192,7 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
       exiting.current = false;
       setClosing(false);
     }
-  }, [listId, onClose, reportError, saveLatest]);
+  }, [listId, markSaved, onChangeSaved, onClose, reportError, saveLatest]);
 
   useLayoutEffect(() => {
     const back = () => {
@@ -197,7 +216,7 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
     const flushOnBackground = () => {
       if (document.visibilityState !== "hidden" || exiting.current) return;
       void saveLatest().then(() => {
-        if (changed.current) onBackgroundChange();
+        if (needsSync.current) onChangeSaved();
       }).catch(reportError);
     };
     document.addEventListener("visibilitychange", flushOnBackground);
@@ -205,7 +224,7 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
       document.removeEventListener("visibilitychange", flushOnBackground);
       window.clearTimeout(timer.current);
     };
-  }, [onBackgroundChange, reportError, saveLatest]);
+  }, [onChangeSaved, reportError, saveLatest]);
 
   const startComposition = () => {
     composing.current = true;
@@ -214,6 +233,16 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
 
   return <section className="ln-mobile-sheet" aria-label="编辑待办">
     <header><h2>{draft.id ? "编辑待办" : "新建待办"}</h2>
+      {item.isRecurring && !item.completed ?
+        <button type="button" disabled={closing || !item.text.trim()}
+          onClick={() => void finish({ type: "completeOccurrence" })}>完成本次</button> :
+        <label className="ln-mobile-inline ln-mobile-completed">
+          <input type="checkbox" checked={item.completed} disabled={closing}
+            onChange={(event) => {
+              const completed = event.target.checked;
+              edit({ completed, completedTime: completed ? Date.now() : 0, pinned: false });
+            }} />已完成
+        </label>}
       <button type="button" disabled={closing} onClick={() => void finish()}>返回</button>
     </header>
     {error && <p className="ln-mobile-danger" role="alert">{error}</p>}
@@ -247,14 +276,14 @@ export function TaskEditor({ draft, lists, listId, onClose, onBackgroundChange }
       </div>
       <label>截止时间<input type="datetime-local" value={dateInput(item.dueDate)} disabled={closing}
         onChange={(event) => edit({ dueDate: new Date(event.target.value).getTime() || 0 })} /></label>
-      <label>循环<select value={item.recurrenceType} disabled={closing} onChange={(event) => {
+      <label>循环<select value={item.recurrenceType} disabled={closing || item.completed} onChange={(event) => {
         const type = event.target.value as RecurrenceType;
         if (type === "none") edit({ recurrenceType: type, recurrenceConfig: "", isRecurring: false });
         else setRecurrence(type);
       }}>
         {Object.entries(recurrenceNames).map(([type, name]) => <option key={type} value={type}>{name}</option>)}
       </select></label>
-      <label className="ln-mobile-inline"><input type="checkbox" disabled={closing} checked={item.pinned}
+      <label className="ln-mobile-inline"><input type="checkbox" disabled={closing || item.completed} checked={item.pinned}
         onChange={(event) => edit({ pinned: event.target.checked })} /> 置顶</label>
     </div>
     {draft.id && lists.length > 1 && <label>移动到清单<select value={listId} disabled={closing}

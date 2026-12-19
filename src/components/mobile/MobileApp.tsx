@@ -8,7 +8,7 @@ import { Icon } from "@/components/Icon";
 import { db, flushTodoWrites, loadWidgetTodo, refreshTodoWidgets } from "@/lib/db";
 import { currentListId, DEFAULT_LIST_ID, LISTS_EVENT, selectMobileList, type TodoListInfo } from "@/lib/lists";
 import { TODO_COLOR_CSS_VAR } from "@/lib/todoImportanceColors";
-import { prioritySortGroup, sortTodos } from "@/lib/todoSort";
+import { prioritySortGroup, sortCompletedTodos, sortTodos } from "@/lib/todoSort";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useTodoStore } from "@/stores/todoStore";
 import type { TodoItem } from "@/types/todo";
@@ -399,8 +399,7 @@ export function MobileApp() {
     } else closePage();
     if (!changed) return;
     void useTodoStore.getState().reloadFromDb().catch((failure) => setError(String(failure)));
-    afterChange();
-  }, [afterChange, closePage]);
+  }, [closePage]);
   useEffect(() => {
     const back = () => setMode("tasks");
     window.addEventListener("popstate", back);
@@ -489,13 +488,14 @@ export function MobileApp() {
     return () => { cancelled = true; };
   }, [widgetRequest, current, draft, mode]);
 
-  const visible = current ? sortTodos(todo.todos.filter((item) => item.completed === completed), priority && !completed) : [];
+  const sortVisible = completed ? sortCompletedTodos : sortTodos;
+  const visible = current ? sortVisible(todo.todos.filter((item) => item.completed === completed), priority) : [];
   const dragged = visible.find((item) => item.id === draggedId);
   return <main className="ln-mobile-shell" ref={scrollRef}>
     {(error || todo.lastError) && <p className="ln-mobile-danger" role="alert">{error || todo.lastError}</p>}
     {mode === "settings" ? <MobileSettings {...sync} close={closePage} /> : draft ?
       <TaskEditor key={`${draft.item.id}:${draft.generation ?? 0}`} draft={draft.item} lists={draft.item.id ? lists : visibleLists} listId={draft.listId}
-        onClose={closeEditor} onBackgroundChange={afterChange} /> : mode === "lists" ?
+        onClose={closeEditor} onChangeSaved={afterChange} /> : mode === "lists" ?
       <ListManager key={current?.id} lists={lists} current={current}
         apply={action} setHidden={setHidden} close={closePage} /> : <>
       <header className="ln-mobile-header">
@@ -541,7 +541,7 @@ export function MobileApp() {
             <ul className="ln-mobile-list">{visible.map((item) => <TaskRow key={item.id} item={item}
               group={priority ? prioritySortGroup(item) : Number(item.pinned)}
               color={colors[item.colorId] ?? TODO_COLOR_CSS_VAR[item.colorId]}
-              complete={() => { todo.toggleCompleted(item.id); sync.afterChange(); }} edit={() => openEditor(item)} />)}</ul>
+              complete={() => { todo.toggleCompleted(item.id); sync.afterChange(true); }} edit={() => openEditor(item)} />)}</ul>
           </SortableContext>
           <DragOverlay dropAnimation={null}>
             {dragged && <div className="ln-mobile-task ln-mobile-drag-preview" aria-hidden="true"

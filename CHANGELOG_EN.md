@@ -2,6 +2,12 @@
 
 [README](README_EN.md) · [简体中文](CHANGELOG.md)
 
+## [v1.6.4](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.4)
+
+- With WebDAV enabled, completing or reopening a task triggers sync as soon as the local save succeeds, even while the editor stays open.
+- Completed tasks appear newest first. With priority sorting enabled, the latest date comes first. Within each day, higher priorities come first, followed by the most recently completed tasks at each priority.
+- Check Completed at the top of the task editor when creating or editing a task. Uncheck it to reopen the task. For recurring tasks, complete the current occurrence to save a record and advance the due date.
+
 ## [v1.6.3](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.3)
 
 - New tasks opened from the app or widget default to the current list. Choose another visible list before typing or after autosave without leaving the editor.

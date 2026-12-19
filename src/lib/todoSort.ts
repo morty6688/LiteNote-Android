@@ -47,6 +47,19 @@ function effectiveCompletedTime(todo: TodoItem): number {
   return todo.completedTime > 0 ? todo.completedTime : todo.updateTime;
 }
 
+export function sortCompletedTodos(list: TodoItem[], byPriority: boolean): TodoItem[] {
+  return [...list].sort((a, b) => {
+    const at = effectiveCompletedTime(a);
+    const bt = effectiveCompletedTime(b);
+    if (byPriority) {
+      const day = new Date(bt).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0);
+      const priority = TODO_COLOR_IMPORTANCE_ORDER.indexOf(b.colorId) - TODO_COLOR_IMPORTANCE_ORDER.indexOf(a.colorId);
+      if (day || priority) return day || priority;
+    }
+    return bt - at || a.id.localeCompare(b.id);
+  });
+}
+
 export function bucketCompletedByTime(list: TodoItem[]): CompletedBucket[] {
   const now = Date.now();
   const startOfToday = new Date();

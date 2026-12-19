@@ -150,6 +150,7 @@ html.ln-mobile, html.ln-mobile body, html.ln-mobile #root {
   color: var(--ln-mobile-accent);
   box-shadow: 0 1px 3px #24416c21;
 }
+.ln-mobile-sheet .ln-mobile-completed { min-height: 2.75rem; padding: 0 0.5rem; margin-left: auto; }
 .ln-mobile-filters .ln-mobile-inline { min-height: 2.75rem; color: var(--ln-mobile-secondary); }
 .ln-mobile-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
 

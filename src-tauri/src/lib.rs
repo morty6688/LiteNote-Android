@@ -1171,6 +1171,7 @@ pub fn run() {
         .plugin(android::plugin())
         .invoke_handler(tauri::generate_handler![
             android::create_list, android::rename_list, android::delete_list, android::move_task, android::set_list_hidden,
+            android::complete_occurrence,
             android::refresh_reminders, android::refresh_todo_widgets, android::take_widget_task, android::request_notifications,
             android::set_todo_priority_colors,
             webdav::webdav_set_config, webdav::webdav_get_config, webdav::webdav_test,

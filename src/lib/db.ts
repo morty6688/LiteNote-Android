@@ -214,16 +214,19 @@ export async function updateTodoEdits(id: string, item: TodoItem, previous: Todo
     item.pinned === previous.pinned ? null : Number(item.pinned), changed("progress"), changed("dueDate"),
     item.isRecurring === previous.isRecurring ? null : Number(item.isRecurring),
     changed("recurrenceType"), changed("recurrenceConfig"),
+    item.completed === previous.completed ? null : Number(item.completed),
+    changed("completedTime"),
   ];
   if (values.every((value) => value === null)) return false;
 
   await writeTodo(async () => {
     const result = await db.execute(
       `UPDATE todos SET text=COALESCE($2,text),note=COALESCE($3,note),color_id=COALESCE($4,color_id),
-         pinned=COALESCE($5,pinned),progress=COALESCE($6,progress),due_date=COALESCE($7,due_date),
+         completed=COALESCE($11,completed),completed_time=COALESCE($12,completed_time),
+         pinned=CASE WHEN $11=1 THEN 0 ELSE COALESCE($5,pinned) END,progress=COALESCE($6,progress),due_date=COALESCE($7,due_date),
          reminded=CASE WHEN $7 IS NOT NULL AND $7<>due_date THEN 0 ELSE reminded END,
          is_recurring=COALESCE($8,is_recurring),recurrence_type=COALESCE($9,recurrence_type),
-         recurrence_config=COALESCE($10,recurrence_config),update_time=MAX($11,update_time+1)
+         recurrence_config=COALESCE($10,recurrence_config),update_time=MAX($13,update_time+1)
        WHERE id=$1`,
       [id, ...values, Date.now()],
     );

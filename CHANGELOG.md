@@ -2,6 +2,12 @@
 
 [README](README.md) · [English](CHANGELOG_EN.md)
 
+## [v1.6.4](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.4)
+
+- 启用 WebDAV 后，完成或撤销完成会在本地保存成功后立即发起同步，无需返回列表。
+- 已完成待办按完成时间倒序显示。开启「优先级排序」后，最近完成的日期在前，同一天内先按优先级从高到低，再按完成时间倒序。
+- 在新建或编辑窗口顶部勾选「已完成」，取消勾选可恢复为进行中。循环待办点「完成本次」会保留本次完成记录，并推进到下一次截止时间。
+
 ## [v1.6.3](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.3)
 
 - 从应用或桌面小部件新建待办时，「所属清单」默认选中当前清单。可在输入前或自动保存后切换到其他可见清单。
