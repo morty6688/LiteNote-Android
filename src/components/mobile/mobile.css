@@ -154,7 +154,17 @@ html.ln-mobile, html.ln-mobile body, html.ln-mobile #root {
 .ln-mobile-filters .ln-mobile-inline { min-height: 2.75rem; color: var(--ln-mobile-secondary); }
 .ln-mobile-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
 
-.ln-mobile-shell .ln-mobile-week { margin: 0.875rem 0 0.5rem; font-size: 0.875rem; color: var(--ln-mobile-secondary); }
+.ln-mobile-shell .ln-mobile-week { margin: 0; }
+.ln-mobile-shell .ln-mobile-week button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding-inline: 0;
+  background: transparent;
+  color: var(--ln-mobile-secondary);
+}
+.ln-mobile-week button[aria-expanded="false"] .ln-mobile-icon { transform: rotate(-90deg); }
 .ln-mobile-list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .ln-mobile-task {
   display: flex;

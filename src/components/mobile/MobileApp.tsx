@@ -492,7 +492,17 @@ export function MobileApp() {
   const filtered = current ? todo.todos.filter((item) => item.completed === completed) : [];
   const groups = completed && weekly ? bucketCompletedByWeek(filtered, priority) :
     [{ id: "all", title: "", items: completed ? sortCompletedTodos(filtered, priority) : sortTodos(filtered, priority) }];
-  const visible = groups.flatMap((group) => group.items);
+  const [collapsedWeeks, setCollapsedWeeks] = useState<Set<string>>(() => new Set());
+  const weekKey = (id: string) => `${active}:${id}`;
+  const toggleWeek = (id: string) => {
+    const key = weekKey(id);
+    setCollapsedWeeks((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  };
+  const visible = groups.flatMap(({ id, items }) => collapsedWeeks.has(weekKey(id)) ? [] : items);
   const dragged = visible.find((item) => item.id === draggedId);
   return <main className="ln-mobile-shell" ref={scrollRef}>
     {(error || todo.lastError) && <p className="ln-mobile-danger" role="alert">{error || todo.lastError}</p>}
@@ -541,13 +551,21 @@ export function MobileApp() {
             sync.afterChange();
           }}>
           <SortableContext items={visible.map((item) => item.id)} strategy={verticalListSortingStrategy}>
-            {groups.map(({ id, title, items }) => <section key={id}>
-              {title && <h3 className="ln-mobile-week">{title}（{items.length}）</h3>}
-              <ul className="ln-mobile-list">{items.map((item) => <TaskRow key={item.id} item={item}
-              group={priority ? prioritySortGroup(item) : Number(item.pinned)}
-              color={colors[item.colorId] ?? TODO_COLOR_CSS_VAR[item.colorId]}
-              complete={() => { todo.toggleCompleted(item.id); sync.afterChange(true); }} edit={() => openEditor(item)} />)}</ul>
-            </section>)}
+            {groups.map(({ id, title, items }) => {
+              const expanded = !collapsedWeeks.has(weekKey(id));
+              return <section key={id}>
+                {title && <h3 className="ln-mobile-week">
+                  <button type="button" aria-expanded={expanded} onClick={() => toggleWeek(id)}>
+                    {title}（{items.length}）
+                    <Icon name="chevron-down" className="ln-mobile-icon" />
+                  </button>
+                </h3>}
+                {expanded && <ul className="ln-mobile-list">{items.map((item) => <TaskRow key={item.id} item={item}
+                  group={priority ? prioritySortGroup(item) : Number(item.pinned)}
+                  color={colors[item.colorId] ?? TODO_COLOR_CSS_VAR[item.colorId]}
+                  complete={() => { todo.toggleCompleted(item.id); sync.afterChange(true); }} edit={() => openEditor(item)} />)}</ul>}
+              </section>;
+            })}
           </SortableContext>
           <DragOverlay dropAnimation={null}>
             {dragged && <div className="ln-mobile-task ln-mobile-drag-preview" aria-hidden="true"
@@ -558,7 +576,7 @@ export function MobileApp() {
             </div>}
           </DragOverlay>
         </DndContext>
-        {current && !visible.length && <p className="ln-mobile-empty">{completed ? "暂无已完成待办" : "当前清单没有进行中的待办"}</p>}
+        {current && !filtered.length && <p className="ln-mobile-empty">{completed ? "暂无已完成待办" : "当前清单没有进行中的待办"}</p>}
         {!visibleLists.length && lists.length > 0 && <p className="ln-mobile-empty">可在「管理」中恢复已隐藏的清单。</p>}
       </PullToSync>
     </>}

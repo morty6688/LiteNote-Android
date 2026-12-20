@@ -2,6 +2,10 @@
 
 [README](README_EN.md) · [简体中文](CHANGELOG.md)
 
+## [v1.6.6](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.6)
+
+- With weekly grouping enabled, tap a week heading to collapse or expand that week. The date range and task count stay visible.
+
 ## [v1.6.5](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.5)
 
 - Group completed tasks by week is enabled by default. Weeks run Monday through Sunday, newest first. With priority sorting on, each week is sorted by priority, then by most recent completion. With it off, completion time alone determines the order within each week.

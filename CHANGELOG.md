@@ -2,6 +2,10 @@
 
 [README](README.md) · [English](CHANGELOG_EN.md)
 
+## [v1.6.6](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.6)
+
+- 已完成按周分组时，点击周标题可单独收起或展开该周，收起后仍显示日期范围和待办数量。
+
 ## [v1.6.5](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.5)
 
 - 设置中的「已完成按周分组」默认开启，每周从周一到周日，最近一周在前。开启优先级排序后，整周按优先级从高到低排列，同级按完成时间倒序。关闭优先级排序后，组内只按完成时间倒序。
