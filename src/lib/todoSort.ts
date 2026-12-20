@@ -60,6 +60,35 @@ export function sortCompletedTodos(list: TodoItem[], byPriority: boolean): TodoI
   });
 }
 
+// Use local calendar dates so a DST change cannot move a task into another week.
+export function bucketCompletedByWeek(list: TodoItem[], byPriority: boolean) {
+  const weeks = new Map<number, TodoItem[]>();
+  for (const item of list) {
+    const monday = new Date(effectiveCompletedTime(item));
+    monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
+    const start = monday.setHours(0, 0, 0, 0);
+    const items = weeks.get(start);
+    if (items) items.push(item);
+    else weeks.set(start, [item]);
+  }
+  const year = new Date().getFullYear();
+  const label = (date: Date) => {
+    const prefix = date.getFullYear() === year ? "" : date.getFullYear() + "/";
+    return prefix + (date.getMonth() + 1) + "/" + date.getDate();
+  };
+  return [...weeks.entries()].sort(([a], [b]) => b - a).map(([start, items]) => {
+    const sunday = new Date(start);
+    sunday.setDate(sunday.getDate() + 6);
+    items.sort((a, b) => {
+      const priority = byPriority
+        ? TODO_COLOR_IMPORTANCE_ORDER.indexOf(b.colorId) - TODO_COLOR_IMPORTANCE_ORDER.indexOf(a.colorId)
+        : 0;
+      return priority || effectiveCompletedTime(b) - effectiveCompletedTime(a) || a.id.localeCompare(b.id);
+    });
+    return { id: "week-" + start, title: label(new Date(start)) + " – " + label(sunday), items };
+  });
+}
+
 export function bucketCompletedByTime(list: TodoItem[]): CompletedBucket[] {
   const now = Date.now();
   const startOfToday = new Date();

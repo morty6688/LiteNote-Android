@@ -8,7 +8,7 @@ import { Icon } from "@/components/Icon";
 import { db, flushTodoWrites, loadWidgetTodo, refreshTodoWidgets } from "@/lib/db";
 import { currentListId, DEFAULT_LIST_ID, LISTS_EVENT, selectMobileList, type TodoListInfo } from "@/lib/lists";
 import { TODO_COLOR_CSS_VAR } from "@/lib/todoImportanceColors";
-import { prioritySortGroup, sortCompletedTodos, sortTodos } from "@/lib/todoSort";
+import { bucketCompletedByWeek, prioritySortGroup, sortCompletedTodos, sortTodos } from "@/lib/todoSort";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useTodoStore } from "@/stores/todoStore";
 import type { TodoItem } from "@/types/todo";
@@ -488,8 +488,11 @@ export function MobileApp() {
     return () => { cancelled = true; };
   }, [widgetRequest, current, draft, mode]);
 
-  const sortVisible = completed ? sortCompletedTodos : sortTodos;
-  const visible = current ? sortVisible(todo.todos.filter((item) => item.completed === completed), priority) : [];
+  const weekly = useSettingsStore((s) => s.groupCompletedByWeek);
+  const filtered = current ? todo.todos.filter((item) => item.completed === completed) : [];
+  const groups = completed && weekly ? bucketCompletedByWeek(filtered, priority) :
+    [{ id: "all", title: "", items: completed ? sortCompletedTodos(filtered, priority) : sortTodos(filtered, priority) }];
+  const visible = groups.flatMap((group) => group.items);
   const dragged = visible.find((item) => item.id === draggedId);
   return <main className="ln-mobile-shell" ref={scrollRef}>
     {(error || todo.lastError) && <p className="ln-mobile-danger" role="alert">{error || todo.lastError}</p>}
@@ -538,10 +541,13 @@ export function MobileApp() {
             sync.afterChange();
           }}>
           <SortableContext items={visible.map((item) => item.id)} strategy={verticalListSortingStrategy}>
-            <ul className="ln-mobile-list">{visible.map((item) => <TaskRow key={item.id} item={item}
+            {groups.map(({ id, title, items }) => <section key={id}>
+              {title && <h3 className="ln-mobile-week">{title}（{items.length}）</h3>}
+              <ul className="ln-mobile-list">{items.map((item) => <TaskRow key={item.id} item={item}
               group={priority ? prioritySortGroup(item) : Number(item.pinned)}
               color={colors[item.colorId] ?? TODO_COLOR_CSS_VAR[item.colorId]}
               complete={() => { todo.toggleCompleted(item.id); sync.afterChange(true); }} edit={() => openEditor(item)} />)}</ul>
+            </section>)}
           </SortableContext>
           <DragOverlay dropAnimation={null}>
             {dragged && <div className="ln-mobile-task ln-mobile-drag-preview" aria-hidden="true"

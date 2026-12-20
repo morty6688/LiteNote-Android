@@ -2,6 +2,10 @@
 
 [README](README.md) · [English](CHANGELOG_EN.md)
 
+## [v1.6.5](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.5)
+
+- 设置中的「已完成按周分组」默认开启，每周从周一到周日，最近一周在前。开启优先级排序后，整周按优先级从高到低排列，同级按完成时间倒序。关闭优先级排序后，组内只按完成时间倒序。
+
 ## [v1.6.4](https://github.com/morty6688/LiteNote-Android/releases/tag/v1.6.4)
 
 - 启用 WebDAV 后，完成或撤销完成会在本地保存成功后立即发起同步，无需返回列表。

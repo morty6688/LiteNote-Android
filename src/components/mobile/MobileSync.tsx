@@ -155,6 +155,8 @@ function MobilePrioritySettings({ sync }: { sync: () => Promise<void> }) {
 }
 
 export function MobileSettings({ status, busy, sync, close }: Pick<ReturnType<typeof useMobileSync>, "status" | "busy" | "sync"> & { close: () => void }) {
+  const weekly = useSettingsStore((s) => s.groupCompletedByWeek);
+  const setWeekly = useSettingsStore((s) => s.setGroupCompletedByWeek);
   const [enabled, setEnabled] = useState(false);
   const [url, setUrl] = useState("https://dav.jianguoyun.com/dav/");
   const [user, setUser] = useState("");
@@ -204,6 +206,11 @@ export function MobileSettings({ status, busy, sync, close }: Pick<ReturnType<ty
 
   return <section className="ln-mobile-sheet" aria-labelledby="mobile-settings-title">
     <header><h2 id="mobile-settings-title">设置</h2><button type="button" onClick={close}>返回</button></header>
+    <section className="ln-mobile-panel">
+      <label className="ln-mobile-inline"><input type="checkbox" checked={weekly}
+        onChange={(event) => setWeekly(event.target.checked)} /> 已完成按周分组</label>
+      <p className="ln-mobile-muted">每周从周一开始。开启优先级排序后，整周按优先级排列，同级按完成时间倒序。</p>
+    </section>
     <MobilePrioritySettings sync={sync} />
     <section className="ln-mobile-panel" aria-labelledby="mobile-notifications-title">
       <div className="ln-mobile-panel-heading">
