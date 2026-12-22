@@ -62,4 +62,4 @@ APK 位于 `src-tauri/gen/android/app/build/outputs/apk/`。构建 x86_64 模拟
 
 安卓版基于 `morty6688/LiteNote` 的 Windows 维护分支 `codex/local-main` 开发。与安卓版兼容的 Windows 同步实现也在该分支维护。 [Windows 维护分支](https://github.com/morty6688/LiteNote/tree/codex/local-main)
 
-项目源自上游 LiteNote，采用 MIT 许可证。 [上游 LiteNote](https://github.com/SeaZhusp/LiteNote) · [MIT 许可证](LICENSE)
+morty6688 的原创改动采用 [MITNC-1.0](LICENSE)。来自[上游 LiteNote](https://github.com/SeaZhusp/LiteNote) 的代码保留原有的 [MIT 许可证](LICENSE.upstream)。

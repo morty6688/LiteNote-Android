@@ -62,4 +62,4 @@ To build a signed Release APK, set `LITENOTE_ANDROID_KEYSTORE_PROPERTIES` to a s
 
 LiteNote for Android is based on the `codex/local-main` branch of `morty6688/LiteNote`. That branch also maintains the Windows sync implementation compatible with Android. [Windows maintenance branch](https://github.com/morty6688/LiteNote/tree/codex/local-main)
 
-The project originated from upstream LiteNote and is licensed under the MIT License. [Upstream LiteNote](https://github.com/SeaZhusp/LiteNote) · [MIT License](LICENSE)
+Original contributions by morty6688 are licensed under [MITNC-1.0](LICENSE). Code from [upstream LiteNote](https://github.com/SeaZhusp/LiteNote) remains under its [MIT License](LICENSE.upstream).
