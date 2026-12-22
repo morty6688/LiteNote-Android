@@ -1,5 +1,7 @@
 # LiteNote for Android
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-orange.svg)](https://github.com/the-shop/mitnc)
+
 ![LiteNote icon](./src-tauri/icons/128x128.png)
 
 Local tasks and lists with two-way WebDAV sync to Windows. Built with Tauri 2 and React.

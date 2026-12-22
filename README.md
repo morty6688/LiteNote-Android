@@ -1,5 +1,7 @@
 # 轻签 LiteNote for Android
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-orange.svg)](https://github.com/the-shop/mitnc)
+
 ![轻签图标](./src-tauri/icons/128x128.png)
 
 本地待办与清单，支持与 Windows 通过 WebDAV 双向同步。基于 Tauri 2 + React 构建。
